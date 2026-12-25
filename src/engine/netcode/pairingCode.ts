@@ -69,15 +69,26 @@ function base64UrlToBytes(b64url: string): Uint8Array {
   return bytes;
 }
 
+async function transformDeflateStream(
+  stream: CompressionStream | DecompressionStream,
+  data: Uint8Array,
+): Promise<Uint8Array> {
+  // Start consuming `readable` BEFORE writing to `writable` so large SDPs (>2 KB)
+  // never hit a WHATWG Streams backpressure deadlock in Chromium.
+  const readPromise = new Response(stream.readable).arrayBuffer();
+  const writer = stream.writable.getWriter();
+  const writePromise = (async () => {
+    await writer.write(new Uint8Array(data));
+    await writer.close();
+  })();
+  const [buf] = await Promise.all([readPromise, writePromise]);
+  return new Uint8Array(buf);
+}
+
 async function compressDeflateRaw(data: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === 'undefined') return null;
   try {
-    const cs = new CompressionStream('deflate-raw');
-    const writer = cs.writable.getWriter();
-    await writer.write(new Uint8Array(data));
-    await writer.close();
-    const buf = await new Response(cs.readable).arrayBuffer();
-    return new Uint8Array(buf);
+    return await transformDeflateStream(new CompressionStream('deflate-raw'), data);
   } catch {
     return null;
   }
@@ -86,12 +97,7 @@ async function compressDeflateRaw(data: Uint8Array): Promise<Uint8Array | null> 
 async function decompressDeflateRaw(data: Uint8Array): Promise<Uint8Array | null> {
   if (typeof DecompressionStream === 'undefined') return null;
   try {
-    const ds = new DecompressionStream('deflate-raw');
-    const writer = ds.writable.getWriter();
-    await writer.write(new Uint8Array(data));
-    await writer.close();
-    const buf = await new Response(ds.readable).arrayBuffer();
-    return new Uint8Array(buf);
+    return await transformDeflateStream(new DecompressionStream('deflate-raw'), data);
   } catch {
     return null;
   }

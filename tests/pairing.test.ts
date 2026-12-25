@@ -66,6 +66,52 @@ describe('pairingCode codec', () => {
     await expect(decodePairingCode('KSR1:r:!!!')).rejects.toThrow(/Base64/);
     await expect(decodePairingCode('KSR1:r:e30')).rejects.toThrow(/数据结构/);
   });
+
+  it('compresses and decompresses realistic large WebRTC SDPs (>4 KB) without stream deadlock', async () => {
+    const candidateLines = Array.from({ length: 48 }, (_, i) =>
+      `a=candidate:${100000 + i} 1 udp ${2122260223 - i} 192.168.1.${(i % 250) + 1} ${50000 + i} typ host generation 0 ufrag abcd${i} network-id ${(i % 4) + 1} network-cost 10`,
+    ).join('\r\n');
+    const largeSdp = [
+      'v=0',
+      'o=- 8149283749182734 2 IN IP4 127.0.0.1',
+      's=-',
+      't=0 0',
+      'a=group:BUNDLE 0',
+      'a=extmap-allow-mixed',
+      'a=msid-semantic: WMS',
+      'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+      'c=IN IP4 0.0.0.0',
+      'a=ice-ufrag:ksr1testufrag',
+      'a=ice-pwd:ksr1testpassword0123456789abcdef',
+      'a=ice-options:trickle',
+      'a=fingerprint:sha-256 AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
+      'a=setup:actpass',
+      'a=mid:0',
+      'a=sctp-port:5000',
+      'a=max-message-size:262144',
+      candidateLines,
+      '',
+    ].join('\r\n');
+
+    expect(largeSdp.length).toBeGreaterThan(4096);
+
+    const payload: PairingPayload = {
+      v: 1,
+      t: 'offer',
+      s: largeSdp,
+      m: {
+        fighterId: 'aglaea',
+        stageId: 'penacony',
+        seed: 0x0badc0de,
+        roomCode: 'KSR99X',
+      },
+    };
+    const encoded = await encodePairingCode(payload);
+    expect(encoded.startsWith('KSR1:z:')).toBe(true);
+    expect(encoded.length).toBeLessThan(largeSdp.length);
+    const decoded = await decodePairingCode(encoded);
+    expect(decoded).toEqual(payload);
+  });
 });
 
 describe('GameSession online pairing mode', () => {
