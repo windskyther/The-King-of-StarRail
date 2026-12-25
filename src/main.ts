@@ -8,6 +8,7 @@ import { LocalInputManager } from '@input/keyboardInput';
 import { CanvasRenderer } from '@render/canvasRenderer';
 import { AnimationWorkbench } from './studio/animationWorkbench';
 import { OnlinePairingOverlay } from './ui/onlineModal';
+import { keyIconHtml } from './ui/keyPrompt';
 import { VersusSelectOverlay } from './ui/versusSelect';
 
 function requireEl<T extends HTMLElement>(id: string): T {
@@ -120,9 +121,9 @@ function bootstrap(): void {
     const onlineConnected = onlineModal.isConnected();
     const rtt = onlineModal.getRttMs();
     btnOnline.classList.toggle('active', onlineModal.isOpen() || onlineConnected);
-    btnOnline.textContent = onlineConnected
+    btnOnline.innerHTML = onlineConnected
       ? `🌐 已联机${rtt !== null ? ` (${rtt}ms)` : ''}`
-      : '🌐 联机 (O)';
+      : `🌐 联机 ${keyIconHtml('o', 'O', 'xs')}`;
     btnDebug.classList.toggle('active', renderer.showDebug);
     btnWorkbench.classList.toggle('active', workbench.isOpen());
     btnSelectModal.classList.toggle('active', versusSelect.isOpen());

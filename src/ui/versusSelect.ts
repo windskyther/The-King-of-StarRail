@@ -6,6 +6,7 @@ import { FIGHTER_LIST } from '@game/data/roster';
 import { STAGE_LIST } from '@game/data/stages';
 import type { PlayMode } from '@game/session/gameSession';
 import type { SpriteRegistry } from '@render/spriteRegistry';
+import { keyIconHtml } from './keyPrompt';
 
 type SelectPhase = 'character' | 'stage';
 
@@ -41,7 +42,7 @@ const ELEMENT_LABEL: Record<ElementType, { text: string; color: string }> = {
   wind: { text: '风', color: '#34d399' },
   physical: { text: '物理', color: '#cbd5e1' },
   ice: { text: '冰', color: '#60a5fa' },
-  lightning: { text: '雷', color: '#facc15' },
+  lightning: { text: '雷', color: '#c084fc' },
   quantum: { text: '量子', color: '#818cf8' },
   imaginary: { text: '虚数', color: '#fbbf24' },
 };
@@ -637,6 +638,14 @@ export class VersusSelectOverlay {
             <div class="kof-stat"><span>技巧</span><i><b style="width:${meta.tech}%"></b></i></div>
           </div>
           <div class="kof-tip">${meta.specialTip}</div>
+          ${
+            isRandomHover
+              ? ''
+              : `<div class="kof-ult-row" style="--ult-color: ${elem.color}">
+                  <img class="kof-ult-icon" src="./assets/icons/ultimates/${f.id}.png" alt="${f.ultimateTitle}" draggable="false" />
+                  <span class="kof-ult-name">终结技 · ${f.ultimateTitle}</span>
+                </div>`
+          }
         </div>
       </section>
     `;
@@ -690,10 +699,10 @@ export class VersusSelectOverlay {
       .join('');
 
     const hintText = !this.p1Locked
-      ? `正在选择 <b class="c-p1">1P 角色</b> · 键盘 <kbd>A</kbd><kbd>D</kbd> 选人 / <kbd>J</kbd> 锁定，或直接点击头像`
+      ? `正在选择 <b class="c-p1">1P 角色</b> · 键盘 ${keyIconHtml('a', 'A', 'sm')}${keyIconHtml('d', 'D', 'sm')} 选人 / ${keyIconHtml('j', 'J', 'sm')} 锁定，或直接点击头像`
       : !this.p2Locked
-        ? `正在选择 <b class="c-p2">${p2Tag} 角色</b> · 键盘 <kbd>←</kbd><kbd>→</kbd>${this.mode !== '2p' ? ' / <kbd>A</kbd><kbd>D</kbd>' : ''} 选人，<kbd>1</kbd>/<kbd>J</kbd> 锁定`
-        : `双方角色已就绪 · 按 <kbd>Enter</kbd> 进入舞台选择`;
+        ? `正在选择 <b class="c-p2">${p2Tag} 角色</b> · 键盘 ${keyIconHtml('arrow_left', '←', 'sm')}${keyIconHtml('arrow_right', '→', 'sm')}${this.mode !== '2p' ? ` / ${keyIconHtml('a', 'A', 'sm')}${keyIconHtml('d', 'D', 'sm')}` : ''} 选人，${keyIconHtml('1', '1', 'sm')}/${keyIconHtml('j', 'J', 'sm')} 锁定`
+        : `双方角色已就绪 · 按 ${keyIconHtml('enter', 'Enter', 'sm')} 进入舞台选择`;
 
     return `
       <div class="kof-body-char">
@@ -726,7 +735,7 @@ export class VersusSelectOverlay {
 
       <footer class="kof-footer-hints">
         <span>${hintText}</span>
-        <span><kbd>K</kbd> 取消锁定 · <kbd>ESC</kbd> 返回游戏</span>
+        <span>${keyIconHtml('k', 'K', 'sm')} 取消锁定 · ${keyIconHtml('escape', 'ESC', 'sm')} 返回游戏</span>
       </footer>
     `;
   }
@@ -806,7 +815,7 @@ export class VersusSelectOverlay {
               curStage.stageDef?.renderMode === 'illustrated'
                 ? `
                   <span>✦ BVN 无缝手绘全景舞台</span>
-                  <span>建筑屋檐 / 阳台 / 车顶 / 天桥自然落脚</span>
+                  <span>${curStage.id === 'herta' ? '连廊甲板 / 二层回廊 / 硬光能量桥自然落脚' : '建筑屋檐 / 阳台 / 车顶 / 天桥自然落脚'}</span>
                   <span>↓+格挡 / ↓↓ 下穿</span>
                 `
                 : `
@@ -836,7 +845,7 @@ export class VersusSelectOverlay {
             }
             <div class="kof-stage-card-label">
               <strong>${s.name.split(' · ')[0]}</strong>
-              <span>${s.kind === 'random' ? 'RANDOM' : `3× · ${s.platformCount ?? 8} 地形`}</span>
+              <span>${s.kind === 'random' ? 'RANDOM' : s.stageDef?.renderMode === 'illustrated' ? `BVN 全景 · ${s.platformCount ?? 5} 落脚点` : `3× · ${s.platformCount ?? 8} 地形`}</span>
             </div>
           </button>
         `;
@@ -864,14 +873,14 @@ export class VersusSelectOverlay {
         <div class="kof-stage-strip">${strip}</div>
 
         <div class="kof-stage-actions">
-          <button class="kof-btn-back" id="kof-back-char">← 返回重选角色 (K)</button>
-          <button class="kof-btn-fight" id="kof-confirm-fight">⚔ 开始对决 · FIGHT! (J / Enter)</button>
+          <button class="kof-btn-back" id="kof-back-char">← 返回重选角色 ${keyIconHtml('k', 'K', 'xs')}</button>
+          <button class="kof-btn-fight" id="kof-confirm-fight">⚔ 开始对决 · FIGHT! ${keyIconHtml('j', 'J', 'xs')} / ${keyIconHtml('enter', 'Enter', 'xs')}</button>
         </div>
       </div>
 
       <footer class="kof-footer-hints">
-        <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> 切换舞台 · <kbd>J</kbd> / <kbd>Enter</kbd> 开战</span>
-        <span><kbd>K</kbd> 返回选人 · <kbd>ESC</kbd> 返回</span>
+        <span>${keyIconHtml('a', 'A', 'sm')}${keyIconHtml('d', 'D', 'sm')} / ${keyIconHtml('arrow_left', '←', 'sm')}${keyIconHtml('arrow_right', '→', 'sm')} 切换舞台 · ${keyIconHtml('j', 'J', 'sm')} / ${keyIconHtml('enter', 'Enter', 'sm')} 开战</span>
+        <span>${keyIconHtml('k', 'K', 'sm')} 返回选人 · ${keyIconHtml('escape', 'ESC', 'sm')} 返回</span>
       </footer>
     `;
   }

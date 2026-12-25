@@ -257,6 +257,8 @@ export const FIREFLY_DEF: FighterDef = {
       energyCost: 0,
       energyGainOnHit: 11,
       energyGainOnBlock: 5,
+      cancelWindowStart: 6,
+      cancelInto: ['ultimate'],
       impulses: [{ frame: 5, vx: toFixed(4.2), vy: toFixed(-3.6) }],
       enhancedDamageBonusPct: 25,
       enhancedToughnessBonus: 6,
@@ -374,7 +376,6 @@ export const FIREFLY_DEF: FighterDef = {
       id: 'ultimate',
       name: '大招·红翼升起',
       animKey: 'ultimate',
-      groundOnly: true,
       totalFrames: animFrames(8), // 8f @ 12 FPS (40 sim ticks): F1-F2 floating charge, F3-F6 crimson wings erupt, F7-F8 land
       superFlashFrames: animFrames(5), // 5f @ 12 FPS (25 sim ticks)
       invincibleRange: [1, 20],

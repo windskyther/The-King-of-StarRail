@@ -7,6 +7,7 @@ import {
   type SpriteFrameRect,
   type SpriteRegistry,
 } from '@render/spriteRegistry';
+import { keyIconHtml } from '../ui/keyPrompt';
 
 interface EditableFrame {
   rect: SpriteFrameRect;
@@ -1179,7 +1180,7 @@ export class AnimationWorkbench {
             <div class="wb-title-group">
               <span class="wb-badge">KEYFRAME STUDIO · 12 FPS</span>
               <h2>动作关键帧调试工作台</h2>
-              <span class="wb-hint"><kbd>Space</kbd> 播放 · <kbd>←</kbd><kbd>→</kbd> 步进 · <kbd>Del</kbd> 删帧 · <kbd>Ctrl+Z</kbd> 撤销 · <kbd>Ctrl+S</kbd> 写源码</span>
+              <span class="wb-hint">${keyIconHtml('space', 'Space', 'sm')} 播放 · ${keyIconHtml('arrow_left', '←', 'sm')}${keyIconHtml('arrow_right', '→', 'sm')} 步进 · ${keyIconHtml('delete', 'Del', 'sm')} 删帧 · ${keyIconHtml('ctrl', 'Ctrl', 'sm')}+${keyIconHtml('z', 'Z', 'sm')} 撤销 · ${keyIconHtml('ctrl', 'Ctrl', 'sm')}+${keyIconHtml('s', 'S', 'sm')} 写源码</span>
             </div>
             <div class="wb-top-actions">
               <button class="tool-btn ${this.liveSync ? 'active' : ''}" id="wb-btn-live-sync" title="开启后每次修改立即生效于对战并自动缓存在浏览器">
@@ -1191,7 +1192,7 @@ export class AnimationWorkbench {
               <button class="tool-btn ${dirtyCount > 0 ? 'accent' : 'gold-outline'}" id="wb-btn-save-source" title="直接按 12 FPS 标准写入 src/render/spriteManifests.ts (Ctrl+S)">
                 ${dirtyCount > 0 ? `💾 保存到源码 (${dirtyCount})` : '💾 保存到源码'}
               </button>
-              <button class="tool-btn" id="wb-btn-close">✕ 返回对战 (ESC)</button>
+              <button class="tool-btn" id="wb-btn-close">✕ 返回对战 ${keyIconHtml('escape', 'ESC', 'xs')}</button>
             </div>
           </div>
 

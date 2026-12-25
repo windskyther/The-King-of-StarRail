@@ -18,7 +18,7 @@
 
         <div class="toolbar">
           <button id="btn-select-modal" class="tool-btn gold-outline" title="TAB 打开角色与跃层舞台选择">
-            ✦ 选人 / 舞台 (TAB)
+            ✦ 选人 / 舞台 <img class="key-icon key-icon-xs" src="./assets/icons/keys/tab.svg" alt="TAB" draggable="false" />
           </button>
           <button id="btn-stage" class="tool-btn" title="快速切换可跳跃平台舞台">
             舞台: 匹诺康尼
@@ -30,20 +30,22 @@
             练习模式
           </button>
           <button id="btn-online" class="tool-btn gold-outline" title="O 打开配对码 P2P 联机对战">
-            🌐 联机 (O)
+            🌐 联机 <img class="key-icon key-icon-xs" src="./assets/icons/keys/o.svg" alt="O" draggable="false" />
           </button>
           <div class="tool-divider"></div>
           <button id="btn-debug" class="tool-btn" title="F1 切换判定框/平台碰撞线/帧差调试">
-            F1 调试
+            <img class="key-icon key-icon-xs" src="./assets/icons/keys/f1.svg" alt="F1" draggable="false" /> 调试
           </button>
           <button id="btn-workbench" class="tool-btn gold-outline" title="F2 打开角色动作关键帧调试工作台">
-            🎬 动作工作台 (F2)
+            🎬 动作工作台 <img class="key-icon key-icon-xs" src="./assets/icons/keys/f2.svg" alt="F2" draggable="false" />
           </button>
           <button id="btn-rollback-sim" class="tool-btn" title="模拟 4 帧网络延迟回滚验证">
             回滚模拟: 关
           </button>
           <button id="btn-mute" class="tool-btn" title="M 切换音效">音效: 开</button>
-          <button id="btn-restart" class="tool-btn accent" title="R 重新开始对局">重开 (R)</button>
+          <button id="btn-restart" class="tool-btn accent" title="R 重新开始对局">
+            重开 <img class="key-icon key-icon-xs" src="./assets/icons/keys/r.svg" alt="R" draggable="false" />
+          </button>
         </div>
       </header>
 
@@ -58,27 +60,27 @@
       <footer class="controls-bar">
         <div class="control-group">
           <span class="p-tag p1">P1</span>
-          <span>移动 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
-          <span>普攻 <kbd>J</kbd></span>
-          <span>重击 <kbd>K</kbd></span>
-          <span>战技 <kbd>L</kbd></span>
-          <span>终结技 <kbd>U</kbd></span>
-          <span>格挡/冲刺 <kbd>I</kbd></span>
+          <span>移动 <img class="key-icon" src="./assets/icons/keys/w.svg" alt="W" title="W" draggable="false" /><img class="key-icon" src="./assets/icons/keys/a.svg" alt="A" title="A" draggable="false" /><img class="key-icon" src="./assets/icons/keys/s.svg" alt="S" title="S" draggable="false" /><img class="key-icon" src="./assets/icons/keys/d.svg" alt="D" title="D" draggable="false" /></span>
+          <span>普攻 <img class="key-icon" src="./assets/icons/keys/j.svg" alt="J" title="J" draggable="false" /></span>
+          <span>重击 <img class="key-icon" src="./assets/icons/keys/k.svg" alt="K" title="K" draggable="false" /></span>
+          <span>战技 <img class="key-icon" src="./assets/icons/keys/l.svg" alt="L" title="L" draggable="false" /></span>
+          <span>终结技 <img class="key-icon" src="./assets/icons/keys/u.svg" alt="U" title="U" draggable="false" /></span>
+          <span>格挡/冲刺 <img class="key-icon" src="./assets/icons/keys/i.svg" alt="I" title="I" draggable="false" /></span>
         </div>
         <div class="control-group feel-tips">
           <span class="tip-pill">二段跳: 空中再按跳</span>
           <span class="tip-pill">空冲: 空中方向+格挡</span>
-          <span class="tip-pill">下穿平台: <kbd>↓</kbd>+格挡 / <kbd>↓↓</kbd></span>
+          <span class="tip-pill">下穿平台: <img class="key-icon key-icon-sm" src="./assets/icons/keys/arrow_down.svg" alt="↓" title="↓" draggable="false" />+格挡 / <img class="key-icon key-icon-sm" src="./assets/icons/keys/arrow_down.svg" alt="↓" title="↓" draggable="false" /><img class="key-icon key-icon-sm" src="./assets/icons/keys/arrow_down.svg" alt="↓" title="↓" draggable="false" /></span>
           <span class="tip-pill">精准格挡: 受击瞬间按格挡</span>
         </div>
         <div class="control-group">
           <span class="p-tag p2">P2</span>
-          <span>移动 <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span>
-          <span>普攻 <kbd>1</kbd>/<kbd>,</kbd></span>
-          <span>重击 <kbd>2</kbd>/<kbd>.</kbd></span>
-          <span>战技 <kbd>3</kbd>/<kbd>/</kbd></span>
-          <span>终结技 <kbd>4</kbd>/<kbd>;</kbd></span>
-          <span>格挡/冲刺 <kbd>5</kbd>/<kbd>'</kbd></span>
+          <span>移动 <img class="key-icon" src="./assets/icons/keys/arrow_up.svg" alt="↑" title="↑" draggable="false" /><img class="key-icon" src="./assets/icons/keys/arrow_left.svg" alt="←" title="←" draggable="false" /><img class="key-icon" src="./assets/icons/keys/arrow_down.svg" alt="↓" title="↓" draggable="false" /><img class="key-icon" src="./assets/icons/keys/arrow_right.svg" alt="→" title="→" draggable="false" /></span>
+          <span>普攻 <img class="key-icon" src="./assets/icons/keys/1.svg" alt="1" title="1" draggable="false" />/<img class="key-icon" src="./assets/icons/keys/comma.svg" alt="," title="," draggable="false" /></span>
+          <span>重击 <img class="key-icon" src="./assets/icons/keys/2.svg" alt="2" title="2" draggable="false" />/<img class="key-icon" src="./assets/icons/keys/period.svg" alt="." title="." draggable="false" /></span>
+          <span>战技 <img class="key-icon" src="./assets/icons/keys/3.svg" alt="3" title="3" draggable="false" />/<img class="key-icon" src="./assets/icons/keys/slash_forward.svg" alt="/" title="/" draggable="false" /></span>
+          <span>终结技 <img class="key-icon" src="./assets/icons/keys/4.svg" alt="4" title="4" draggable="false" />/<img class="key-icon" src="./assets/icons/keys/semicolon.svg" alt=";" title=";" draggable="false" /></span>
+          <span>格挡/冲刺 <img class="key-icon" src="./assets/icons/keys/5.svg" alt="5" title="5" draggable="false" />/<img class="key-icon" src="./assets/icons/keys/apostrophe.svg" alt="'" title="'" draggable="false" /></span>
         </div>
       </footer>
     </div>

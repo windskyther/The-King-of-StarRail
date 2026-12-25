@@ -56,6 +56,7 @@ export interface CharacterSpriteManifest {
   sheets?: Record<string, string>;
   enhancedSheetUrl?: string;
   portraitUrl?: string;
+  ultimateIconUrl?: string;
   /** Logical canvas draw scale (default 1). */
   scale?: number;
   /** True when `knockdown` and `ko` clips contain native hand-drawn horizontal ground poses (skip procedural -75° rotation). */
@@ -75,6 +76,7 @@ interface LoadedManifest {
   sheets: Map<string, HTMLImageElement>;
   enhancedSheet: HTMLImageElement | null;
   portrait: HTMLImageElement | null;
+  ultimateIcon: HTMLImageElement | null;
 }
 
 function cloneClipDef(clip: SpriteClipDef): SpriteClipDef {
@@ -108,6 +110,7 @@ export class SpriteRegistry {
       sheets: new Map(),
       enhancedSheet: null,
       portrait: null,
+      ultimateIcon: null,
     };
     this.entries.set(manifest.fighterId, record);
 
@@ -142,10 +145,22 @@ export class SpriteRegistry {
       };
       portImg.src = manifest.portraitUrl;
     }
+
+    if (manifest.ultimateIconUrl) {
+      const ultImg = new Image();
+      ultImg.onload = () => {
+        record.ultimateIcon = ultImg;
+      };
+      ultImg.src = manifest.ultimateIconUrl;
+    }
   }
 
   getPortrait(fighterId: string): HTMLImageElement | null {
     return this.entries.get(fighterId)?.portrait ?? null;
+  }
+
+  getUltimateIcon(fighterId: string): HTMLImageElement | null {
+    return this.entries.get(fighterId)?.ultimateIcon ?? null;
   }
 
   getManifest(fighterId: string): CharacterSpriteManifest | null {

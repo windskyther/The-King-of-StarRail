@@ -109,6 +109,9 @@ body {
 }
 
 .tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   cursor: pointer;
   background: rgba(20, 32, 58, 0.9);
   color: var(--text);
@@ -613,6 +616,35 @@ body {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.kof-ult-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid color-mix(in srgb, var(--ult-color, var(--gold)) 32%, transparent);
+}
+
+.kof-ult-icon {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: 50%;
+  padding: 2px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ult-color, var(--gold)) 32%, transparent), rgba(7, 12, 24, 0.94));
+  border: 1px solid var(--ult-color, var(--gold));
+  object-fit: contain;
+}
+
+.kof-ult-name {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--ult-color, #fde68a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* --- CENTER ROSTER MATRIX & VS CREST --- */
@@ -1242,6 +1274,12 @@ body {
   color: #94a3b8;
 }
 
+.kof-footer-hints span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .kof-footer-hints .c-p1 {
   color: var(--p1);
 }
@@ -1276,7 +1314,24 @@ body {
   gap: 6px;
 }
 
+.kof-btn-back,
+.kof-btn-fight {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.control-group > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .tip-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   padding: 2px 7px;
   font-size: 10px;
   color: #cbd5e1;
@@ -1299,6 +1354,26 @@ body {
 
 .p-tag.p2 {
   background: var(--p2);
+}
+
+.key-icon {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+  flex-shrink: 0;
+  user-select: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+
+.key-icon-sm {
+  width: 17px;
+  height: 17px;
+}
+
+.key-icon-xs {
+  width: 15px;
+  height: 15px;
 }
 
 kbd {
@@ -1377,6 +1452,10 @@ kbd {
 }
 
 .wb-hint {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
   font-size: 11px;
   color: var(--muted);
 }

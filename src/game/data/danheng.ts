@@ -105,16 +105,38 @@ export const DANHENG_DEF: FighterDef = {
       name: '轻攻二段·斜扫上挑',
       animKey: 'light_2',
       groundOnly: true,
-      totalFrames: animFrames(5), // 5f @ 12 FPS (25 sim ticks): F1 low drop, F2-F3 upward wind sweep, F4-F5 spin recover
+      totalFrames: animFrames(5), // 5f @ 12 FPS (25 sim ticks): F1 low drop, F2-F3 upward wind sweep, F4 overhead spin follow-through, F5 recover
       hitboxes: [
         {
           startFrame: 6,
           endFrame: 15,
+          hitGroup: 0,
           box: {
             offsetX: toFixed(14),
             offsetY: toFixed(18),
             width: toFixed(62),
             height: toFixed(42),
+          },
+        },
+        {
+          // Frame 4 @ 12 FPS (1-based ticks 16..20): overhead spear spin follow-through arc (smaller damage)
+          startFrame: 16,
+          endFrame: 20,
+          hitGroup: 1,
+          damage: 24,
+          chipDamage: 3,
+          toughnessDamage: 6,
+          guardToughnessDamage: 3,
+          hitstun: 20,
+          blockstun: 11,
+          hitstop: 3,
+          knockbackX: toFixed(1.8),
+          knockbackY: toFixed(0.8),
+          box: {
+            offsetX: toFixed(-14),
+            offsetY: toFixed(28),
+            width: toFixed(72),
+            height: toFixed(48),
           },
         },
       ],
@@ -247,6 +269,8 @@ export const DANHENG_DEF: FighterDef = {
       energyCost: 0,
       energyGainOnHit: 11,
       energyGainOnBlock: 5,
+      cancelWindowStart: 6,
+      cancelInto: ['ultimate'],
       impulses: [{ frame: 5, vx: toFixed(3.8), vy: toFixed(-4.0) }],
       sfx: 'heavy',
     },
@@ -316,7 +340,6 @@ export const DANHENG_DEF: FighterDef = {
       id: 'ultimate',
       name: '终结技·洞天幻化·长梦一觉',
       animKey: 'ultimate',
-      groundOnly: true,
       totalFrames: animFrames(8), // 8f @ 12 FPS (40 sim ticks): F1-F2 leap wind vortex, F3-F4 diagonal dive-pierce (+ 4f ult_beam), F5-F6 land pose, F7-F8 recover
       superFlashFrames: animFrames(5), // 5f @ 12 FPS (25 sim ticks)
       invincibleRange: [1, 20],

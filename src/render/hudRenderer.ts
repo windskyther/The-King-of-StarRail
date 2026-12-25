@@ -9,6 +9,7 @@ import {
 import type { ElementType, FighterDef } from '@engine/types/fighter';
 import type { FighterState, GameState, PlayerIndex } from '@engine/types/state';
 import type { SpriteRegistry } from './spriteRegistry';
+import { getKeyIconImage } from '../ui/keyPrompt';
 
 export interface OnlineHudInfo {
   localPlayer: PlayerIndex;
@@ -19,14 +20,17 @@ export interface OnlineHudInfo {
 const UI_FONT = '"Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
 const NUM_FONT = '"Segoe UI", "DIN Alternate", ui-sans-serif, system-ui, sans-serif';
 
-const ELEMENT_META: Record<ElementType, { label: string; color: string }> = {
-  fire: { label: '火', color: '#ff6b35' },
-  wind: { label: '风', color: '#34d399' },
-  physical: { label: '物', color: '#cbd5e1' },
-  ice: { label: '冰', color: '#60a5fa' },
-  lightning: { label: '雷', color: '#c084fc' },
-  quantum: { label: '量', color: '#818cf8' },
-  imaginary: { label: '虚', color: '#fbbf24' },
+const ELEMENT_META: Record<
+  ElementType,
+  { label: string; color: string; glowRgb: string; bright: string }
+> = {
+  fire: { label: '火', color: '#ff6b35', glowRgb: '255, 107, 53', bright: '#fed7aa' },
+  wind: { label: '风', color: '#34d399', glowRgb: '52, 211, 153', bright: '#a7f3d0' },
+  physical: { label: '物', color: '#cbd5e1', glowRgb: '203, 213, 225', bright: '#f8fafc' },
+  ice: { label: '冰', color: '#60a5fa', glowRgb: '96, 165, 250', bright: '#bfdbfe' },
+  lightning: { label: '雷', color: '#c084fc', glowRgb: '192, 132, 252', bright: '#e9d5ff' },
+  quantum: { label: '量', color: '#818cf8', glowRgb: '129, 140, 248', bright: '#c7d2fe' },
+  imaginary: { label: '虚', color: '#fbbf24', glowRgb: '251, 191, 36', bright: '#fef08a' },
 };
 
 /**
@@ -93,8 +97,24 @@ export class HudRenderer {
       onlineInfo?.localPlayer === 1,
     );
     this.drawCenterTimer(ctx, state, onlineInfo);
-    this.drawBottomDeck(ctx, f0, defs[0], true, state.frame, onlineInfo ? onlineInfo.localPlayer === 0 : null);
-    this.drawBottomDeck(ctx, f1, defs[1], false, state.frame, onlineInfo ? onlineInfo.localPlayer === 1 : null);
+    this.drawBottomDeck(
+      ctx,
+      f0,
+      defs[0],
+      sprites.getUltimateIcon(defs[0].id),
+      true,
+      state.frame,
+      onlineInfo ? onlineInfo.localPlayer === 0 : null,
+    );
+    this.drawBottomDeck(
+      ctx,
+      f1,
+      defs[1],
+      sprites.getUltimateIcon(defs[1].id),
+      false,
+      state.frame,
+      onlineInfo ? onlineInfo.localPlayer === 1 : null,
+    );
 
     // Combo callouts: combo *received* by the opponent is credited to the attacker's side.
     const comboSides = [
@@ -119,6 +139,7 @@ export class HudRenderer {
         ctx,
         ownerDef,
         sprites.getPortrait(ownerDef.id),
+        sprites.getUltimateIcon(ownerDef.id),
         state.superFlashMoveName,
         state.superFlashFrames,
         state.superFlashOwner === 0,
@@ -432,45 +453,65 @@ export class HudRenderer {
     ctx: CanvasRenderingContext2D,
     f: FighterState,
     def: FighterDef,
+    ultIcon: HTMLImageElement | null,
     isLeft: boolean,
     frame: number,
     isOnlineLocal: boolean | null = null,
   ): void {
+    const elem = ELEMENT_META[def.element];
     const ultReady = f.energy >= f.maxEnergy;
-    const orbR = 18;
+    const orbR = 20;
     const orbX = isLeft ? 28 : VIEWPORT_WIDTH - 28;
-    const orbY = VIEWPORT_HEIGHT - 24;
+    const orbY = VIEWPORT_HEIGHT - 25;
 
     ctx.save();
 
     if (ultReady) {
       const glowR = orbR + 3 + Math.sin(frame * 0.2) * 2;
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.78)';
+      ctx.strokeStyle = `rgba(${elem.glowRgb}, 0.85)`;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(orbX, orbY, glowR, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    ctx.fillStyle = 'rgba(8, 13, 28, 0.92)';
+    ctx.fillStyle = 'rgba(8, 13, 28, 0.94)';
     ctx.beginPath();
     ctx.arc(orbX, orbY, orbR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Liquid fill rising inside the orb.
+    // Liquid fill rising inside the orb + official StarRailRes Ultimate icon.
     const energyRatio = Math.max(0, Math.min(1, f.energy / f.maxEnergy));
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(orbX, orbY, orbR - 3.5, 0, Math.PI * 2);
+    ctx.clip();
+
     if (energyRatio > 0) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(orbX, orbY, orbR - 4.5, 0, Math.PI * 2);
-      ctx.clip();
-      const liquidTop = orbY + (orbR - 4.5) - (orbR - 4.5) * 2 * energyRatio;
+      const liquidTop = orbY + (orbR - 3.5) - (orbR - 3.5) * 2 * energyRatio;
       const wave = ultReady ? 0 : Math.sin(frame * 0.15) * 1.2;
-      ctx.globalAlpha = ultReady ? 0.35 : 0.28;
-      ctx.fillStyle = ultReady ? '#fde047' : def.palette.uiColor;
+      ctx.globalAlpha = ultReady ? 0.44 : 0.28;
+      ctx.fillStyle = elem.color;
       ctx.fillRect(orbX - orbR, liquidTop + wave, orbR * 2, orbR * 2);
-      ctx.restore();
     }
+
+    if (ultIcon) {
+      if (ultReady) {
+        const rad = ctx.createRadialGradient(orbX, orbY, 2, orbX, orbY, orbR);
+        rad.addColorStop(0, `rgba(${elem.glowRgb}, 0.62)`);
+        rad.addColorStop(1, `rgba(${elem.glowRgb}, 0)`);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = rad;
+        ctx.fillRect(orbX - orbR, orbY - orbR, orbR * 2, orbR * 2);
+      }
+      const pulseScale = ultReady ? 1 + Math.sin(frame * 0.16) * 0.04 : 1;
+      const iconSize = (orbR - 3) * 1.85 * pulseScale;
+      ctx.globalAlpha = ultReady ? 1 : 0.42 + energyRatio * 0.38;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(ultIcon, orbX - iconSize / 2, orbY - iconSize / 2, iconSize, iconSize);
+    }
+    ctx.restore();
 
     const startAng = -Math.PI / 2;
     const endAng = startAng + (Math.PI * 2 * f.energy) / f.maxEnergy;
@@ -480,7 +521,7 @@ export class HudRenderer {
     ctx.arc(orbX, orbY, orbR - 2.5, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = ultReady ? '#fde047' : def.palette.uiColor;
+    ctx.strokeStyle = ultReady ? elem.bright : elem.color;
     ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.arc(orbX, orbY, orbR - 2.5, startAng, endAng);
@@ -488,12 +529,42 @@ export class HudRenderer {
 
     ctx.textAlign = 'center';
     if (ultReady) {
-      ctx.font = `800 8.5px ${UI_FONT}`;
-      drawCrispText(ctx, '终结技', orbX, orbY - 0.5, '#fde047');
-      ctx.font = `700 8px ${NUM_FONT}`;
-      const ultKeyHint =
-        isOnlineLocal === null ? (isLeft ? '[U]' : '[4]') : isOnlineLocal ? '[U]' : 'MAX';
-      drawCrispText(ctx, ultKeyHint, orbX, orbY + 9, '#ffffff');
+      if (!ultIcon) {
+        ctx.font = `800 8.5px ${UI_FONT}`;
+        drawCrispText(ctx, '终结技', orbX, orbY + 2, elem.bright);
+      }
+      const keyX = isLeft ? orbX + orbR - 4 : orbX - orbR + 4;
+      const keyY = orbY + orbR - 4;
+      ctx.fillStyle = '#070c18';
+      ctx.beginPath();
+      ctx.arc(keyX, keyY, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = elem.color;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      const keyId = isOnlineLocal === null ? (isLeft ? 'u' : '4') : isOnlineLocal ? 'u' : null;
+      const keyImg = keyId ? getKeyIconImage(keyId) : null;
+      if (keyImg) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(keyImg, keyX - 6.5, keyY - 6.5, 13, 13);
+      } else {
+        ctx.font = `800 ${keyId ? '8px' : '5.5px'} ${NUM_FONT}`;
+        drawCrispText(ctx, keyId ? keyId.toUpperCase() : 'MAX', keyX, keyY + 2.5, elem.bright);
+      }
+    } else if (ultIcon) {
+      const badgeW = 24;
+      const badgeH = 10;
+      const badgeY = orbY + orbR - 7;
+      drawChamferRect(ctx, orbX - badgeW / 2, badgeY, badgeW, badgeH, 3);
+      ctx.fillStyle = 'rgba(7, 12, 24, 0.92)';
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${elem.glowRgb}, 0.65)`;
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+      ctx.font = `700 7.5px ${NUM_FONT}`;
+      drawCrispText(ctx, `${Math.floor(energyRatio * 100)}%`, orbX, badgeY + 7.5, '#f8fafc');
     } else {
       ctx.font = `600 6.5px ${UI_FONT}`;
       drawCrispText(ctx, '能量', orbX, orbY - 4, '#94a3b8');
@@ -504,7 +575,7 @@ export class HudRenderer {
     // Skill Points (战技点 SP) Chamfered Pill Deck
     const deckW = 142;
     const deckH = 22;
-    const deckX = isLeft ? orbX + orbR + 7 : orbX - orbR - 7 - deckW;
+    const deckX = isLeft ? orbX + orbR + 8 : orbX - orbR - 8 - deckW;
     const deckY = VIEWPORT_HEIGHT - 34;
 
     drawChamferRect(ctx, deckX, deckY, deckW, deckH, 5);
@@ -585,10 +656,12 @@ export class HudRenderer {
     ctx: CanvasRenderingContext2D,
     def: FighterDef,
     portrait: HTMLImageElement | null,
+    ultIcon: HTMLImageElement | null,
     moveName: string,
     remainingFrames: number,
     fromLeft: boolean,
   ): void {
+    const elem = ELEMENT_META[def.element];
     const cy = VIEWPORT_HEIGHT * 0.48;
     const slide = Math.min(1, (28 - remainingFrames) / 6);
     const bandH = 80 * slide;
@@ -597,9 +670,9 @@ export class HudRenderer {
     ctx.fillStyle = 'rgba(6, 10, 22, 0.9)';
     ctx.fillRect(0, cy - bandH / 2, VIEWPORT_WIDTH, bandH);
 
-    ctx.fillStyle = def.palette.enhancedGlow;
+    ctx.fillStyle = elem.color;
     ctx.fillRect(0, cy - bandH / 2, VIEWPORT_WIDTH, 3);
-    ctx.fillStyle = '#fef08a';
+    ctx.fillStyle = elem.bright;
     ctx.fillRect(0, cy + bandH / 2 - 3, VIEWPORT_WIDTH, 3);
 
     ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
@@ -630,7 +703,7 @@ export class HudRenderer {
         ctx.restore();
 
         drawChamferRect(ctx, px, py, pSize, pSize, 8);
-        ctx.strokeStyle = '#fef08a';
+        ctx.strokeStyle = elem.color;
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -638,10 +711,33 @@ export class HudRenderer {
       const textX = fromLeft ? 136 : VIEWPORT_WIDTH - 136;
       ctx.textAlign = fromLeft ? 'left' : 'right';
       ctx.font = `700 10.5px ${UI_FONT}`;
-      drawCrispText(ctx, `ULTIMATE // ${def.name} · ${def.englishName}`, textX, cy - 12, def.palette.uiColor);
+      drawCrispText(ctx, `ULTIMATE // ${def.name} · ${def.englishName}`, textX, cy - 12, elem.color);
+
+      let titleX = textX;
+      if (ultIcon) {
+        const iconR = 14;
+        const iconCx = fromLeft ? textX + iconR : textX - iconR;
+        const iconCy = cy + 9;
+        ctx.save();
+        ctx.fillStyle = `rgba(${elem.glowRgb}, 0.28)`;
+        ctx.beginPath();
+        ctx.arc(iconCx, iconCy, iconR + 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = elem.bright;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(iconCx, iconCy, iconR - 1, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(ultIcon, iconCx - iconR, iconCy - iconR, iconR * 2, iconR * 2);
+        ctx.restore();
+        titleX = fromLeft ? textX + iconR * 2 + 8 : textX - iconR * 2 - 8;
+      }
 
       ctx.font = `900 22px ${UI_FONT}`;
-      drawCrispText(ctx, moveName, textX, cy + 16, '#fef08a');
+      drawCrispText(ctx, moveName, titleX, cy + 16, elem.bright);
     }
 
     ctx.restore();

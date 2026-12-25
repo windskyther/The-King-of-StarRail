@@ -213,6 +213,8 @@ export const FEIYING_DEF: FighterDef = {
       energyCost: 0,
       energyGainOnHit: 11,
       energyGainOnBlock: 5,
+      cancelWindowStart: 6,
+      cancelInto: ['ultimate'],
       impulses: [
         { frame: 4, vx: toFixed(2.2), vy: toFixed(3.4) },
         { frame: 18, vx: toFixed(1.8), vy: toFixed(1.6) },
@@ -224,7 +226,7 @@ export const FEIYING_DEF: FighterDef = {
       name: '重击·蓄力居合一闪',
       animKey: 'heavy',
       groundOnly: true,
-      totalFrames: animFrames(8), // 8f @ 12 FPS (40 sim ticks): F1-F2 hilt glint charge, F3-F4 pass-through flash cut, F5-F8 sheath (0.3s delayed burst!)
+      totalFrames: animFrames(8), // 8f @ 12 FPS (40 sim ticks): F1-F2 hilt glint charge, F3-F4 pass-through flash cut, F5-F8 sheath (plants mark; detonates if already marked!)
       invincibleRange: [10, 19], // Pass-through flash cut i-frames!
       hitboxes: [
         {
@@ -238,7 +240,7 @@ export const FEIYING_DEF: FighterDef = {
           },
         },
       ],
-      damage: 86, // +58 delayed Sakura Cross-Slash detonation on sheathing (144 total)!
+      damage: 86, // Plants 「绯樱印记」 on unmarked foe; detonates existing mark on sheathing for 2nd hit!
       chipDamage: 14,
       toughnessDamage: 20,
       guardToughnessDamage: 12,
@@ -365,7 +367,6 @@ export const FEIYING_DEF: FighterDef = {
       id: 'ultimate',
       name: '终结技·落英灵狐归鞘',
       animKey: 'ultimate',
-      groundOnly: true,
       totalFrames: animFrames(8), // 8f @ 12 FPS (40 sim ticks): F1-F2 charge, F3 vanish -> 5f Ult Slash Web, F4-F5 mid-air flash, F6-F8 sheath click -> full detonate!
       superFlashFrames: animFrames(5), // 5f @ 12 FPS (25 sim ticks)
       invincibleRange: [1, 28],

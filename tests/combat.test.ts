@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stepSimulation } from '../src/engine/core/simulation';
 import { createInitialGameState } from '../src/engine/core/stateFactory';
-import { toFixed } from '../src/engine/math/fixed';
+import { fromFixed, toFixed } from '../src/engine/math/fixed';
 import { InputBits } from '../src/engine/types/input';
 import { AGLAEA_DEF } from '../src/game/data/aglaea';
 import { DANHENG_DEF } from '../src/game/data/danheng';
@@ -332,14 +332,24 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     expect(state.fighters[0].puppet!.swapBeamFrames).toBeGreaterThan(0);
     expect(state.fighters[1].hp).toBeLessThan(hpBeforeSwap); // Lightning thread pierced opponent!
 
-    // 4. Ultimate activates Supreme Stance (600f) + Garmentmaker Ult X-Slash!
+    // 4. Ultimate activates Supreme Stance (600f) WITHOUT teleporting Garmentmaker behind opponent!
     for (let i = 0; i < 30; i++) {
       stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
     }
+    state.fighters[1].x = toFixed(680);
+    const prevPuppetX = state.fighters[0].puppet!.x;
+    const prevPuppetY = state.fighters[0].puppet!.y;
+    const oppHpBeforeUlt = state.fighters[1].hp;
     state.fighters[0].energy = 100;
     stepSimulation(state, [InputBits.ULTIMATE, InputBits.NONE], FIGHTER_ROSTER);
     expect(state.fighters[0].enhancedFrames).toBe(600);
-    expect(state.fighters[0].puppet!.action).toBe('ult');
+    expect(state.fighters[0].puppet!.action).not.toBe('ult');
+    expect(state.fighters[0].puppet!.x).toBe(prevPuppetX);
+    expect(state.fighters[0].puppet!.y).toBe(prevPuppetY);
+    for (let i = 0; i < 45; i++) {
+      stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    }
+    expect(state.fighters[1].hp).toBe(oppHpBeforeUlt);
   });
 
   it('executes full 3-hit light combo on WHIFF (empty air) and rhythmic delayed taps for all 4 fighters', () => {
@@ -603,5 +613,256 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     const dyUp = (pup.y - ag.y) / 1000;
     expect(Math.hypot(dxUp, dyUp)).toBeLessThanOrEqual(320.5);
     expect(dyUp).toBeGreaterThan(260);
+  });
+
+  it('allows left/right horizontal movement during air_attack without changing facing direction', () => {
+    // Facing RIGHT (1), hold LEFT during air_attack -> moves left while keeping facing === 1.
+    const stateRight = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    const fRight = stateRight.fighters[0];
+    fRight.x = toFixed(420);
+    fRight.y = toFixed(140);
+    fRight.grounded = false;
+    fRight.action = 'airborne';
+    fRight.facing = 1;
+    const startRightX = fRight.x;
+
+    stepSimulation(stateRight, [InputBits.LIGHT | InputBits.LEFT, InputBits.NONE], FIGHTER_ROSTER);
+    expect(fRight.currentMove).toBe('air_attack');
+    for (let i = 0; i < 14; i++) {
+      stepSimulation(stateRight, [InputBits.LEFT, InputBits.NONE], FIGHTER_ROSTER);
+    }
+    expect(fRight.x).toBeLessThan(startRightX);
+    expect(fRight.vx).toBeLessThan(0);
+    expect(fRight.facing).toBe(1);
+
+    // Facing LEFT (-1), hold RIGHT during air_attack -> moves right while keeping facing === -1.
+    const stateLeft = createInitialGameState(DANHENG_DEF, FIREFLY_DEF, { skipIntro: true });
+    const fLeft = stateLeft.fighters[0];
+    fLeft.x = toFixed(420);
+    fLeft.y = toFixed(140);
+    fLeft.grounded = false;
+    fLeft.action = 'airborne';
+    fLeft.facing = -1;
+    const startLeftX = fLeft.x;
+
+    stepSimulation(stateLeft, [InputBits.LIGHT | InputBits.RIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    expect(fLeft.currentMove).toBe('air_attack');
+    for (let i = 0; i < 14; i++) {
+      stepSimulation(stateLeft, [InputBits.RIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    }
+    expect(fLeft.x).toBeGreaterThan(startLeftX);
+    expect(fLeft.vx).toBeGreaterThan(0);
+    expect(fLeft.facing).toBe(-1);
+  });
+
+  it('allows casting Ultimate while airborne for all 4 fighters and cancelling from air_attack', () => {
+    for (const fighterDef of [FIREFLY_DEF, DANHENG_DEF, AGLAEA_DEF, FEIYING_DEF]) {
+      const state = createInitialGameState(fighterDef, DANHENG_DEF, { skipIntro: true });
+      const f = state.fighters[0];
+      f.x = toFixed(320);
+      f.y = toFixed(110);
+      f.grounded = false;
+      f.action = 'airborne';
+      f.energy = 100;
+
+      const evs = stepSimulation(state, [InputBits.ULTIMATE, InputBits.NONE], FIGHTER_ROSTER);
+      expect(
+        evs.some((e) => e.type === 'super_flash'),
+        `${fighterDef.id} should trigger super_flash in mid-air`,
+      ).toBe(true);
+      expect(f.currentMove, `${fighterDef.id} should enter ultimate while airborne`).toBe('ultimate');
+      expect(f.energy).toBe(0);
+    }
+
+    // Cancel a connecting air_attack straight into airborne Ultimate.
+    const cancelState = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    const p1 = cancelState.fighters[0];
+    const p2 = cancelState.fighters[1];
+    p1.x = toFixed(360);
+    p1.y = toFixed(120);
+    p1.grounded = false;
+    p1.action = 'airborne';
+    p1.energy = 100;
+    p2.x = toFixed(400);
+    p2.y = toFixed(95);
+    p2.grounded = false;
+    p2.action = 'airborne';
+
+    stepSimulation(cancelState, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    expect(p1.currentMove).toBe('air_attack');
+    let connected = false;
+    for (let i = 0; i < 16; i++) {
+      stepSimulation(cancelState, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (p1.moveHasConnected) {
+        connected = true;
+        break;
+      }
+    }
+    expect(connected).toBe(true);
+    while (cancelState.hitstopFrames > 0) {
+      stepSimulation(cancelState, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    }
+    const ultEvs = stepSimulation(cancelState, [InputBits.ULTIMATE, InputBits.NONE], FIGHTER_ROSTER);
+    expect(ultEvs.some((e) => e.type === 'super_flash')).toBe(true);
+    expect(p1.currentMove).toBe('ultimate');
+    expect(p1.energy).toBe(0);
+  });
+
+  it('adds a smaller-damage Frame 4 overhead spin hitbox to Dan Heng light_2', () => {
+    // 1. Standalone Frame 4 hit: opponent positioned out of reach until ticks 16..20.
+    const soloState = createInitialGameState(DANHENG_DEF, FIREFLY_DEF, { skipIntro: true });
+    const d1 = soloState.fighters[0];
+    const opp1 = soloState.fighters[1];
+    d1.x = toFixed(360);
+    opp1.x = toFixed(560);
+    d1.comboChainNext = 'light_2';
+    d1.comboChainTimer = 10;
+
+    stepSimulation(soloState, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    expect(d1.currentMove).toBe('light_2');
+
+    // Advance cleanly through ticks 1..15 (F1..F3) so only F4 (ticks 16..20) can connect.
+    for (let i = 0; i < 15; i++) {
+      stepSimulation(soloState, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    }
+    expect(d1.actionFrame).toBe(15);
+    expect(d1.moveHasConnected).toBe(false);
+
+    // Move opponent directly into overhead spin reach for Frame 4.
+    const hpBeforeF4 = opp1.hp;
+    opp1.x = d1.x + toFixed(10);
+    let f4HitDamage = 0;
+    for (let i = 0; i < 6; i++) {
+      const evs = stepSimulation(soloState, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      const hitEv = evs.find((e) => e.type === 'hit');
+      if (hitEv) {
+        f4HitDamage = hitEv.damage;
+        break;
+      }
+    }
+    expect(f4HitDamage).toBe(24);
+    expect(f4HitDamage).toBeLessThan(DANHENG_DEF.moves.light_2.damage);
+    expect(hpBeforeF4 - opp1.hp).toBe(24);
+
+    // 2. Uncancelled close-range light_2 connects BOTH hitGroup 0 (F2-F3) and hitGroup 1 (F4).
+    const multiState = createInitialGameState(DANHENG_DEF, FIREFLY_DEF, { skipIntro: true });
+    const d2 = multiState.fighters[0];
+    const opp2 = multiState.fighters[1];
+    d2.x = toFixed(360);
+    opp2.x = toFixed(396);
+    d2.sp = 1;
+    d2.comboChainNext = 'light_2';
+    d2.comboChainTimer = 10;
+
+    stepSimulation(multiState, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    expect(d2.currentMove).toBe('light_2');
+
+    const hitDamages: number[] = [];
+    for (let i = 0; i < 36; i++) {
+      const evs = stepSimulation(multiState, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      for (const e of evs) {
+        if (e.type === 'hit') hitDamages.push(e.damage);
+      }
+    }
+    expect(hitDamages.length).toBe(2);
+    expect(hitDamages[1]!).toBeLessThan(hitDamages[0]!);
+    expect(d2.sp).toBe(2); // SP gained only once (+1) per move cast
+    expect(opp2.comboCount).toBe(2);
+  });
+
+  it('keeps Garmentmaker in place (no teleport) during Aglaea Ultimate and Supreme Stance normal attacks', () => {
+    // Part A: With Garmentmaker NOT summoned, Ultimate grants Supreme Stance without auto-summoning or teleporting.
+    const noPuppetState = createInitialGameState(AGLAEA_DEF, DANHENG_DEF, { skipIntro: true });
+    noPuppetState.fighters[0].x = toFixed(240);
+    noPuppetState.fighters[1].x = toFixed(620);
+    noPuppetState.fighters[0].energy = 100;
+    const hpNoPuppet = noPuppetState.fighters[1].hp;
+
+    stepSimulation(noPuppetState, [InputBits.ULTIMATE, InputBits.NONE], FIGHTER_ROSTER);
+    expect(noPuppetState.fighters[0].enhancedFrames).toBe(600);
+    expect(noPuppetState.fighters[0].puppet!.active).toBe(false);
+    for (let i = 0; i < 45; i++) {
+      stepSimulation(noPuppetState, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    }
+    expect(noPuppetState.fighters[0].puppet!.active).toBe(false);
+    expect(noPuppetState.fighters[1].hp).toBe(hpNoPuppet);
+
+    // Part B: With Garmentmaker active far from the opponent during Supreme Stance, light_1 triggers in-place coop attack (no teleport).
+    const coopState = createInitialGameState(AGLAEA_DEF, DANHENG_DEF, { skipIntro: true });
+    const ag = coopState.fighters[0];
+    const opp = coopState.fighters[1];
+    ag.x = toFixed(220);
+    opp.x = toFixed(620);
+    ag.enhancedFrames = 600;
+    const puppet = ag.puppet!;
+    puppet.active = true;
+    puppet.hp = 500;
+    puppet.maxHp = 500;
+    puppet.x = toFixed(180);
+    puppet.y = toFixed(14);
+    puppet.action = 'idle';
+    puppet.actionFrame = 0;
+
+    stepSimulation(coopState, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    expect(ag.currentMove).toBe('light_1');
+    expect(puppet.pendingCoopDelay).toBe(5); // 6 set in startMove, decremented by 1 in same tick's stepPuppet
+    expect(puppet.x).toBe(toFixed(180)); // Did not teleport on attack start!
+
+    let sawCoop = false;
+    for (let i = 0; i < 16; i++) {
+      stepSimulation(coopState, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (ag.puppet!.action === 'coop') {
+        sawCoop = true;
+        expect(Math.abs(fromFixed(ag.puppet!.x - opp.x))).toBeGreaterThan(300);
+      }
+    }
+    expect(sawCoop).toBe(true);
+    expect(Math.abs(fromFixed(puppet.x - opp.x))).toBeGreaterThan(300);
+  });
+
+  it('triggers Feiying Heavy delayed Sakura detonation ONLY when opponent already carries a Sakura Mark', () => {
+    const state = createInitialGameState(FEIYING_DEF, DANHENG_DEF, { skipIntro: true });
+    const fy = state.fighters[0];
+    const opp = state.fighters[1];
+    fy.x = toFixed(360);
+    opp.x = toFixed(420);
+    const startHp = opp.hp;
+
+    // Part A: Heavy against UNMARKED opponent -> single 86-damage hit + plants persistent mark, NO delayed explosion!
+    stepSimulation(state, [InputBits.HEAVY, InputBits.NONE], FIGHTER_ROSTER);
+    expect(fy.currentMove).toBe('heavy');
+    const detonationsPartA: number[] = [];
+    for (let i = 0; i < 85; i++) {
+      const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      for (const e of evs) {
+        if (e.type === 'sakura_detonate') detonationsPartA.push(e.damage);
+      }
+    }
+    expect(detonationsPartA).toEqual([]);
+    expect(startHp - opp.hp).toBe(86);
+    expect(opp.sakuraMarkTimer).toBeGreaterThan(0);
+    expect(opp.sakuraMarkOwner).toBe(0);
+    expect(opp.sakuraMarkAutoDetonate).toBe(false);
+
+    // Part B: Heavy against ALREADY-MARKED opponent -> deals Heavy hit AND triggers delayed Sakura detonation 2nd hit!
+    fy.x = toFixed(360);
+    opp.x = toFixed(420);
+    opp.action = 'idle';
+    opp.stunFrames = 0;
+    const hpBeforeMarkedHeavy = opp.hp;
+
+    stepSimulation(state, [InputBits.HEAVY, InputBits.NONE], FIGHTER_ROSTER);
+    expect(fy.currentMove).toBe('heavy');
+    let sawHeavyHit = false;
+    let sawDetonation = false;
+    for (let i = 0; i < 65; i++) {
+      const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (evs.some((e) => e.type === 'hit' && e.attacker === 0)) sawHeavyHit = true;
+      if (evs.some((e) => e.type === 'sakura_detonate' && e.attacker === 0)) sawDetonation = true;
+    }
+    expect(sawHeavyHit).toBe(true);
+    expect(sawDetonation).toBe(true);
+    expect(hpBeforeMarkedHeavy - opp.hp).toBeGreaterThan(86);
+    expect(opp.sakuraMarkTimer).toBe(0);
   });
 });

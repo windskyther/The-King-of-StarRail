@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { VIEWPORT_HEIGHT } from '../src/engine/core/constants';
 import { stepSimulation } from '../src/engine/core/simulation';
 import { createInitialGameState } from '../src/engine/core/stateFactory';
 import { fromFixed, toFixed } from '../src/engine/math/fixed';
 import { InputBits } from '../src/engine/types/input';
-import { getStageGroundY } from '../src/engine/types/stage';
+import type { StageDef } from '../src/engine/types/stage';
+import { AGLAEA_DEF } from '../src/game/data/aglaea';
 import { DANHENG_DEF } from '../src/game/data/danheng';
 import { FIREFLY_DEF } from '../src/game/data/firefly';
 import { FIGHTER_ROSTER } from '../src/game/data/roster';
 import { HERTA_STAGE, PENACONY_STAGE, STAGE_MAP } from '../src/game/data/stages';
+import { FightingCamera } from '../src/render/camera';
 
 describe('Jumpable Platforms & Combat Feel Upgrades', () => {
   it('jumps up through a one-way platform, lands cleanly on top, and drops through via DOWN+GUARD', () => {
@@ -193,40 +196,66 @@ describe('Jumpable Platforms & Combat Feel Upgrades', () => {
     expect(pState.fighters[0].standingPlatformId).toBe(theaterCanopy.id);
     expect(pState.fighters[0].y).toBe(theaterCanopy.y);
 
-    // Verify Herta 3x (2160px) sloped hydraulic ramp climbing & descent!
-    expect(fromFixed(HERTA_STAGE.width)).toBe(2160);
-    const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, {
+    // Verify newly illustrated Herta Space Station (`herta_bvn.png`) ledges & vertical bridge chaining!
+    expect(HERTA_STAGE.renderMode).toBe('illustrated');
+    expect(HERTA_STAGE.backgroundUrl).toBe('./assets/stages/herta_bvn.png');
+    expect(fromFixed(HERTA_STAGE.width)).toBe(1280);
+    expect(HERTA_STAGE.height).toBe(720);
+    expect(HERTA_STAGE.platforms.map((p) => p.id)).toEqual([
+      'herta_right_pad',
+      'herta_cyan_bridge',
+      'herta_curio_gate',
+      'herta_amber_bridge',
+      'herta_mid_balcony',
+      'herta_left_balcony',
+    ]);
+
+    const hState = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, {
       stageId: 'herta',
       stage: HERTA_STAGE,
       skipIntro: true,
     });
-    state.fighters[0].x = toFixed(1530);
-    state.fighters[0].y = 0;
-    state.fighters[1].x = toFixed(1860);
-    state.fighters[1].y = getStageGroundY(HERTA_STAGE, toFixed(1860));
+    const cyanBridge = HERTA_STAGE.platforms.find((p) => p.id === 'herta_cyan_bridge')!;
+    const amberBridge = HERTA_STAGE.platforms.find((p) => p.id === 'herta_amber_bridge')!;
+    hState.fighters[0].x = cyanBridge.x + toFixed(100);
+    hState.fighters[0].y = cyanBridge.y;
+    hState.fighters[0].grounded = true;
+    hState.fighters[0].standingPlatformId = cyanBridge.id;
+    hState.fighters[1].x = amberBridge.x + toFixed(20);
 
-    for (let f = 0; f < 55; f++) {
-      stepSimulation(state, [InputBits.RIGHT, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
+    for (let f = 0; f < 45; f++) {
+      const inp = f < 22 ? InputBits.UP : InputBits.NONE;
+      stepSimulation(hState, [inp, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
+      if (hState.fighters[0].standingPlatformId === amberBridge.id) break;
     }
-    expect(state.fighters[0].grounded).toBe(true);
-    expect(fromFixed(state.fighters[0].x)).toBeGreaterThan(1660);
-    expect(state.fighters[0].y).toBe(toFixed(50));
-
-    for (let f = 0; f < 60; f++) {
-      stepSimulation(state, [InputBits.LEFT, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
-    }
-    expect(state.fighters[0].grounded).toBe(true);
-    expect(fromFixed(state.fighters[0].x)).toBeLessThan(1540);
-    expect(state.fighters[0].y).toBe(0);
+    expect(hState.fighters[0].grounded).toBe(true);
+    expect(hState.fighters[0].standingPlatformId).toBe(amberBridge.id);
+    expect(hState.fighters[0].y).toBe(amberBridge.y);
   });
 
-  it('launches fighters cleanly on Herta Anti-Grav Bounce Pads and refreshes air resources', () => {
+  it('launches fighters cleanly on Anti-Grav Bounce Pads and refreshes air resources', () => {
+    const bounceStage: StageDef = {
+      ...HERTA_STAGE,
+      id: 'herta_bounce_fixture',
+      bouncePads: [
+        {
+          id: 'test_grav_pad',
+          x: toFixed(692),
+          y: toFixed(0),
+          halfWidth: toFixed(22),
+          launchVy: toFixed(14.8),
+          kind: 'grav_pad',
+          label: '测试跃迁垫',
+        },
+      ],
+    };
+    const fixtureMap = { ...STAGE_MAP, [bounceStage.id]: bounceStage };
     const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, {
-      stageId: 'herta',
-      stage: HERTA_STAGE,
+      stageId: bounceStage.id,
+      stage: bounceStage,
       skipIntro: true,
     });
-    const pad = HERTA_STAGE.bouncePads[0]!;
+    const pad = bounceStage.bouncePads[0]!;
     state.fighters[0].x = pad.x - toFixed(34);
     state.fighters[0].y = 0;
     state.fighters[0].airJumpsRemaining = 0;
@@ -235,7 +264,7 @@ describe('Jumpable Platforms & Combat Feel Upgrades', () => {
 
     let bounced = false;
     for (let f = 0; f < 25; f++) {
-      const evs = stepSimulation(state, [InputBits.RIGHT, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
+      const evs = stepSimulation(state, [InputBits.RIGHT, InputBits.NONE], FIGHTER_ROSTER, fixtureMap);
       if (evs.some((e) => e.type === 'bounce_pad' && e.kind === pad.kind)) {
         bounced = true;
         break;
@@ -263,5 +292,105 @@ describe('Jumpable Platforms & Combat Feel Upgrades', () => {
     expect(fromFixed(state.fighters[0].x)).toBeLessThanOrEqual(45);
     expect(fromFixed(state.fighters[1].x)).toBeGreaterThanOrEqual(1235);
     expect(fromFixed(state.fighters[1].x - state.fighters[0].x)).toBeGreaterThan(1180);
+  });
+
+  it('keeps both fighters full bodies (head to feet) visible regardless of vertical separation', () => {
+    const projectScreenY = (cam: FightingCamera, floorY: number, altPx: number) => {
+      const worldY = floorY - altPx;
+      return VIEWPORT_HEIGHT * 0.5 + (worldY - (cam.y + VIEWPORT_HEIGHT * 0.5)) * cam.zoom;
+    };
+
+    const cases = [
+      {
+        label: 'Penacony floor vs theater canopy (244px)',
+        stage: PENACONY_STAGE,
+        f0Def: FIREFLY_DEF,
+        p1Y: 0,
+        p2Y: 244,
+        minHead: 40,
+        maxFoot: 330,
+      },
+      {
+        label: 'Penacony floor vs top skybridge (396px)',
+        stage: PENACONY_STAGE,
+        f0Def: FIREFLY_DEF,
+        p1Y: 0,
+        p2Y: 396,
+        minHead: 40,
+        maxFoot: 330,
+      },
+      {
+        label: 'Penacony floor vs double-jump above skybridge (520px)',
+        stage: PENACONY_STAGE,
+        f0Def: FIREFLY_DEF,
+        p1Y: 0,
+        p2Y: 520,
+        minHead: 0,
+        maxFoot: 330,
+      },
+      {
+        label: 'Herta floor vs jump above holo bridge (300px)',
+        stage: HERTA_STAGE,
+        f0Def: FIREFLY_DEF,
+        p1Y: 0,
+        p2Y: 300,
+        minHead: 16,
+        maxFoot: 330,
+      },
+    ];
+
+    for (const c of cases) {
+      const state = createInitialGameState(c.f0Def, DANHENG_DEF, {
+        stageId: c.stage.id,
+        stage: c.stage,
+        skipIntro: true,
+      });
+      state.fighters[0].y = toFixed(c.p1Y);
+      state.fighters[1].y = toFixed(c.p2Y);
+      const cam = new FightingCamera();
+      cam.resetForStage(c.stage);
+      for (let i = 0; i < 60; i++) {
+        cam.update(state, c.stage);
+      }
+      for (const f of state.fighters) {
+        const alt = fromFixed(f.y);
+        const headY = projectScreenY(cam, c.stage.floorImageY, alt + 88);
+        const footY = projectScreenY(cam, c.stage.floorImageY, alt);
+        expect(headY, `${c.label} headY`).toBeGreaterThanOrEqual(c.minHead);
+        expect(footY, `${c.label} footY`).toBeLessThanOrEqual(c.maxFoot);
+        expect(headY, `${c.label} head visible`).toBeGreaterThanOrEqual(0);
+        expect(footY, `${c.label} feet visible`).toBeLessThanOrEqual(VIEWPORT_HEIGHT);
+      }
+    }
+
+    // Aglaea channeling Garmentmaker high overhead must keep P1, P2, AND Garmentmaker fully visible!
+    const pupState = createInitialGameState(AGLAEA_DEF, DANHENG_DEF, {
+      stageId: 'penacony',
+      stage: PENACONY_STAGE,
+      skipIntro: true,
+    });
+    pupState.fighters[0].y = 0;
+    pupState.fighters[1].y = 0;
+    pupState.fighters[0].action = 'puppet_hold';
+    pupState.fighters[0].puppet!.active = true;
+    pupState.fighters[0].puppet!.x = pupState.fighters[0].x;
+    pupState.fighters[0].puppet!.y = toFixed(300);
+
+    const pupCam = new FightingCamera();
+    pupCam.resetForStage(PENACONY_STAGE);
+    for (let i = 0; i < 60; i++) {
+      pupCam.update(pupState, PENACONY_STAGE);
+    }
+    const checkAlts = [
+      fromFixed(pupState.fighters[0].y),
+      fromFixed(pupState.fighters[1].y),
+      fromFixed(pupState.fighters[0].puppet!.y),
+    ];
+    for (const alt of checkAlts) {
+      const headY = projectScreenY(pupCam, PENACONY_STAGE.floorImageY, alt + 88);
+      const footY = projectScreenY(pupCam, PENACONY_STAGE.floorImageY, alt);
+      expect(headY).toBeGreaterThanOrEqual(0);
+      expect(footY).toBeLessThanOrEqual(VIEWPORT_HEIGHT);
+    }
   });
 });

@@ -246,6 +246,8 @@ export const AGLAEA_DEF: FighterDef = {
       energyCost: 0,
       energyGainOnHit: 11,
       energyGainOnBlock: 5,
+      cancelWindowStart: 6,
+      cancelInto: ['ultimate'],
       impulses: [{ frame: 5, vx: toFixed(3.6), vy: toFixed(-2.8) }],
       enhancedDamageBonusPct: 18,
       enhancedToughnessBonus: 5,
@@ -291,7 +293,6 @@ export const AGLAEA_DEF: FighterDef = {
       id: 'ultimate',
       name: '终结技·至高之姿',
       animKey: 'ultimate',
-      groundOnly: true,
       totalFrames: animFrames(8), // 8f @ 12 FPS (40 sim ticks): F1-F2 levitate, F3-F5 golden loom halo, F6-F7 descending slash, F8 Supreme Stance
       superFlashFrames: animFrames(5), // 5f @ 12 FPS (25 sim ticks)
       invincibleRange: [1, 20],

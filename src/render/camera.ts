@@ -9,6 +9,14 @@ export const STAGE_IMAGE_HEIGHT = STAGE_HEIGHT;
 const MIN_CAMERA_ZOOM = 0.5;
 const BASE_CAMERA_ZOOM = 1.0;
 
+/** Full-body vertical framing bounds inside the HUD-safe viewport band (640x360 virtual coords). */
+const FIGHTER_BODY_TOP_PX = 96;
+const FIGHTER_FOOT_PAD_PX = 8;
+const SCREEN_PAD_TOP = 54;
+const SCREEN_PAD_BOTTOM = 36;
+const USABLE_SCREEN_H = VIEWPORT_HEIGHT - SCREEN_PAD_TOP - SCREEN_PAD_BOTTOM;
+const SCREEN_CENTER_SHIFT_Y = (SCREEN_PAD_TOP - SCREEN_PAD_BOTTOM) * 0.5;
+
 /**
  * Presentation-only 2D panoramic platform-fighter camera:
  * - Tracks P1 & P2 midpoint across the full 3x stage width (2160px) and multi-story height (520px).
@@ -55,51 +63,69 @@ export class FightingCamera {
     const worldH = stage ? stage.height : STAGE_IMAGE_HEIGHT;
     const floorY = stage ? stage.floorImageY : worldH - 52;
 
-    let f0x = fromFixed(state.fighters[0].x);
-    let f1x = fromFixed(state.fighters[1].x);
-    let f0y = fromFixed(state.fighters[0].y);
-    let f1y = fromFixed(state.fighters[1].y);
+    const f0x = fromFixed(state.fighters[0].x);
+    const f1x = fromFixed(state.fighters[1].x);
+    const f0y = fromFixed(state.fighters[0].y);
+    const f1y = fromFixed(state.fighters[1].y);
 
-    // Puppet-Master camera framing: while channeling Garmentmaker, blend focus to midpoint
-    // between Aglaea and her puppet so the player tracks both effortlessly!
+    let minX = Math.min(f0x, f1x);
+    let maxX = Math.max(f0x, f1x);
+    let minAlt = Math.min(f0y, f1y);
+    let maxAlt = Math.max(f0y, f1y);
+
+    // Puppet-Master camera framing: while channeling Garmentmaker, EXPAND the bounding box
+    // to include the puppet WITHOUT discarding the grounded owner's feet!
     const p0 = state.fighters[0].puppet;
     if (state.fighters[0].action === 'puppet_hold' && p0?.active) {
-      f0x = (f0x + fromFixed(p0.x)) * 0.5;
-      f0y = Math.max(f0y, fromFixed(p0.y));
+      const px = fromFixed(p0.x);
+      const py = fromFixed(p0.y);
+      minX = Math.min(minX, px);
+      maxX = Math.max(maxX, px);
+      minAlt = Math.min(minAlt, py);
+      maxAlt = Math.max(maxAlt, py);
     }
     const p1 = state.fighters[1].puppet;
     if (state.fighters[1].action === 'puppet_hold' && p1?.active) {
-      f1x = (f1x + fromFixed(p1.x)) * 0.5;
-      f1y = Math.max(f1y, fromFixed(p1.y));
+      const px = fromFixed(p1.x);
+      const py = fromFixed(p1.y);
+      minX = Math.min(minX, px);
+      maxX = Math.max(maxX, px);
+      minAlt = Math.min(minAlt, py);
+      maxAlt = Math.max(maxAlt, py);
     }
 
-    const sepX = Math.abs(f1x - f0x);
-    const sepY = Math.abs(f1y - f0y);
-    const peakY = Math.max(f0y, f1y);
+    const sepX = maxX - minX;
+
+    // Exact vertical body box in world image coordinates (y = 0 at top, y = floorY at ground).
+    const topWorldY = floorY - maxAlt - FIGHTER_BODY_TOP_PX;
+    const bottomWorldY = floorY - minAlt + FIGHTER_FOOT_PAD_PX;
+    const bodySpanY = Math.max(104, bottomWorldY - topWorldY);
+    const bodyMidY = (topWorldY + bottomWorldY) * 0.5;
 
     // Clamp minimum zoom dynamically to exact stage aspect bounds so zero black voids ever appear,
-    // while allowing full-stage zoom-out (e.g. 0.50x on 1280x720) when fighters stand at opposite ends!
+    // while allowing full-stage zoom-out (e.g. 0.50x on 1280x720) when fighters separate horizontally OR vertically!
     const safeMinZoom = Math.max(MIN_CAMERA_ZOOM, VIEWPORT_WIDTH / worldW, VIEWPORT_HEIGHT / worldH);
 
-    // Dynamic Smash/BVN separation zoom (keeps fighters large at close range, zooms out smoothly when apart!)
+    // Dynamic Smash/BVN separation zoom keeping BOTH fighters' full bodies inside HUD-safe screen bounds.
     const padX = Math.max(116, 190 - Math.max(0, sepX - 520) * 0.14);
     const neededW = sepX + padX;
-    const neededH = sepY + 180;
     const fitZoomX = Math.min(BASE_CAMERA_ZOOM, Math.max(safeMinZoom, VIEWPORT_WIDTH / neededW));
-    const fitZoomY = Math.min(BASE_CAMERA_ZOOM, Math.max(safeMinZoom, VIEWPORT_HEIGHT / neededH));
+    const fitZoomY = Math.min(BASE_CAMERA_ZOOM, Math.max(safeMinZoom, USABLE_SCREEN_H / bodySpanY));
     let desiredZoom = Math.min(fitZoomX, fitZoomY);
 
+    // Relative dramatic pulse on Super Flash / KO (never clips vertically separated fighters!).
     if (state.superFlashFrames > 0) {
-      desiredZoom = Math.max(desiredZoom, 1.035);
+      desiredZoom = Math.min(1.035, desiredZoom * 1.035);
     } else if (state.koSlowMoFrames > 0) {
-      desiredZoom = Math.max(desiredZoom, 1.045);
+      desiredZoom = Math.min(1.045, desiredZoom * 1.045);
     }
 
     this.targetZoom = Math.max(safeMinZoom, desiredZoom);
     if (!this.initialized) {
       this.zoom = this.targetZoom;
     } else {
-      this.zoom += (this.targetZoom - this.zoom) * 0.1;
+      const zoomRate = this.targetZoom < this.zoom ? 0.18 : 0.1;
+      this.zoom += (this.targetZoom - this.zoom) * zoomRate;
       // Snap cleanly to 1.0 when within 0.002 so resting close-up stays crisp integer-locked!
       if (Math.abs(this.zoom - 1) < 0.002 && Math.abs(this.targetZoom - 1) < 0.002) {
         this.zoom = 1;
@@ -112,14 +138,11 @@ export class FightingCamera {
     const halfVisW = (VIEWPORT_WIDTH * 0.5) / effectiveZoom;
     const halfVisH = (VIEWPORT_HEIGHT * 0.5) / effectiveZoom;
 
-    const midX = (f0x + f1x) * 0.5;
+    const midX = (minX + maxX) * 0.5;
     const targetCenterX = Math.max(halfVisW, Math.min(worldW - halfVisW, midX));
 
-    // Vertical tracking: keep characters comfortably above bottom HUD & below top HP bars!
-    const avgY = (f0y + f1y) * 0.5;
-    const focusWorldAlt = avgY * 0.62 + peakY * 0.38;
-    // Ideal vertical world center so fighters stand roughly 68% down the screen at ground level.
-    const desiredCenterY = floorY - focusWorldAlt - 84;
+    // Place vertical midpoint of both fighters' full bodies inside the HUD-safe band [SCREEN_PAD_TOP, VIEWPORT_HEIGHT - SCREEN_PAD_BOTTOM].
+    const desiredCenterY = bodyMidY - SCREEN_CENTER_SHIFT_Y / effectiveZoom;
     const targetCenterY = Math.max(halfVisH, Math.min(worldH - halfVisH, desiredCenterY));
 
     const targetX = targetCenterX - VIEWPORT_WIDTH * 0.5;
@@ -131,7 +154,7 @@ export class FightingCamera {
       this.initialized = true;
     } else {
       this.x += (targetX - this.x) * 0.14;
-      this.y += (targetY - this.y) * 0.13;
+      this.y += (targetY - this.y) * 0.18;
     }
 
     if (this.shakeIntensity > 0.25) {

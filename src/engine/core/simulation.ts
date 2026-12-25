@@ -43,8 +43,6 @@ import {
   ROUND_OVER_FRAMES,
   ROUNDS_TO_WIN,
   STAGE_HEIGHT,
-  STAGE_MAX_X,
-  STAGE_MIN_X,
   STARTING_SP,
   TOUGHNESS_REGEN_DELAY,
   TOUGHNESS_REGEN_INTERVAL,
@@ -98,6 +96,7 @@ interface PendingHit {
 
 const PLATFORM_FOOT_MARGIN = toFixed(10);
 const AIR_DRIFT_ACCEL = toFixed(0.36);
+const AIR_ATTACK_DRIFT_ACCEL = toFixed(0.52);
 const EMPTY_PLATFORMS: readonly PlatformDef[] = [];
 
 /** Deterministic Puppet-Master (Aglaea + Garmentmaker) tuning constants. */
@@ -156,43 +155,20 @@ function summonPuppetNearFighter(
   puppet.pendingCoopDelay = 0;
 }
 
-function triggerPuppetUltSlash(fighter: FighterState, opponent: FighterState): void {
-  const puppet = fighter.puppet;
-  if (!puppet) return;
-  const behindSide: 1 | -1 = fighter.facing;
-  if (!puppet.active || puppet.hp <= 0) {
-    puppet.hp = PUPPET_MAX_HP;
-    puppet.maxHp = PUPPET_MAX_HP;
-    puppet.hitFlashFrames = 0;
-  }
-  puppet.active = true;
-  puppet.x = fpClamp(opponent.x + behindSide * toFixed(54), STAGE_MIN_X, STAGE_MAX_X);
-  puppet.y = Math.max(PUPPET_MIN_Y, opponent.y + toFixed(14));
-  puppet.vx = 0;
-  puppet.vy = 0;
-  puppet.facing = (opponent.x >= puppet.x ? 1 : -1) as 1 | -1;
-  puppet.action = 'ult';
-  puppet.actionFrame = 0;
-  puppet.hasHitCurrentAction = false;
-  puppet.pendingCoopDelay = 0;
-}
-
 function scheduleSupremeStanceCoop(fighter: FighterState, opponent: FighterState): void {
   const puppet = fighter.puppet;
   if (!puppet || fighter.enhancedFrames <= 0) return;
-  // Supreme Stance co-op only fires while Garmentmaker is alive on the field!
+  // Supreme Stance co-op only fires while Garmentmaker is alive on the field (in place, no teleport).
   if (!puppet.active || puppet.hp <= 0) return;
-  if (puppet.action === 'ult' || puppet.action === 'scissor') return;
-  const oppBackDir: 1 | -1 = fighter.x <= opponent.x ? 1 : -1;
-  puppet.x = fpClamp(opponent.x + oppBackDir * toFixed(52), STAGE_MIN_X, STAGE_MAX_X);
-  puppet.y = Math.max(PUPPET_MIN_Y, opponent.y + toFixed(12));
+  if (puppet.action === 'ult' || puppet.action === 'scissor' || puppet.action === 'summon') return;
+  if (puppet.action === 'coop' && !puppet.hasHitCurrentAction && puppet.actionFrame < 16) return;
   puppet.vx = 0;
   puppet.vy = 0;
   puppet.facing = (opponent.x >= puppet.x ? 1 : -1) as 1 | -1;
   puppet.action = 'idle';
   puppet.actionFrame = 0;
   puppet.hasHitCurrentAction = false;
-  puppet.pendingCoopDelay = 6; // 100ms rhythmic master-and-puppet pincer delay!
+  puppet.pendingCoopDelay = 6; // 100ms rhythmic master-and-puppet attack delay without teleporting!
 }
 
 function triggerPuppetSwap(
@@ -490,23 +466,25 @@ function startMove(
   if (fighter.grounded) {
     // Keep slight dash carry momentum on neutral attacks for fluid offensive feel!
     fighter.vx = fpMul(fighter.vx, toFixed(0.35));
+  } else if (moveId === 'ultimate') {
+    // Arrest downward/drift velocity on airborne Ultimate startup so the cast hangs crisply.
+    fighter.vx = fpMul(fighter.vx, toFixed(0.25));
+    fighter.vy = Math.max(0, fpMul(fighter.vy, toFixed(0.25)));
   }
 
   if (move.enhancedInstallFrames && move.enhancedInstallFrames > 0) {
     fighter.enhancedFrames = move.enhancedInstallFrames;
   }
 
-  // Puppet-master hooks: Ultimate summons/triggers Garmentmaker X-Slash; Supreme Stance light attacks queue pincer Co-op!
-  if (def.hasPuppet && fighter.puppet) {
+  // Puppet-master hook: during Supreme Stance, normal attacks trigger Garmentmaker to attack in place (no teleport).
+  if (
+    def.hasPuppet &&
+    fighter.puppet &&
+    fighter.enhancedFrames > 0 &&
+    (moveId === 'light_1' || moveId === 'light_2' || moveId === 'light_3' || moveId === 'air_attack')
+  ) {
     const opponent = state.fighters[fighter.playerIndex === 0 ? 1 : 0];
-    if (moveId === 'ultimate') {
-      triggerPuppetUltSlash(fighter, opponent);
-    } else if (
-      fighter.enhancedFrames > 0 &&
-      (moveId === 'light_1' || moveId === 'light_2' || moveId === 'light_3' || moveId === 'air_attack')
-    ) {
-      scheduleSupremeStanceCoop(fighter, opponent);
-    }
+    scheduleSupremeStanceCoop(fighter, opponent);
   }
 
   if (move.superFlashFrames && move.superFlashFrames > 0) {
@@ -820,9 +798,15 @@ function stepFighterBehavior(
       }
 
       if (move.impulses) {
+        const steerAirAttack =
+          Boolean(move.airOnly) &&
+          !fighter.grounded &&
+          (hasInput(input, InputBits.LEFT) || hasInput(input, InputBits.RIGHT));
         for (const imp of move.impulses) {
           if (imp.frame === fighter.actionFrame) {
-            fighter.vx = imp.vx * fighter.facing;
+            if (!steerAirAttack) {
+              fighter.vx = imp.vx * fighter.facing;
+            }
             if (imp.vy !== 0) {
               fighter.vy = imp.vy;
               if (imp.vy > 0) {
@@ -831,6 +815,16 @@ function stepFighterBehavior(
               }
             }
           }
+        }
+      }
+
+      // Allow responsive left/right movement during aerial attacks while preserving facing direction.
+      if (move.airOnly && !fighter.grounded) {
+        const maxAirVx = fpMul(def.jumpVelocityX, toFixed(1.18));
+        if (hasInput(input, InputBits.RIGHT)) {
+          fighter.vx = fpClamp(fighter.vx + AIR_ATTACK_DRIFT_ACCEL, -maxAirVx, maxAirVx);
+        } else if (hasInput(input, InputBits.LEFT)) {
+          fighter.vx = fpClamp(fighter.vx - AIR_ATTACK_DRIFT_ACCEL, -maxAirVx, maxAirVx);
         }
       }
 
@@ -1456,7 +1450,12 @@ function stepFighterPhysics(
   // Gravity & air drag when airborne (paused during horizontal air-dash burst!).
   if (!fighter.grounded) {
     if (!isAirDash) {
-      fighter.vy -= def.gravity;
+      const isAirUltHang =
+        fighter.action === 'attack' &&
+        fighter.currentMove === 'ultimate' &&
+        fighter.actionFrame <= 24 &&
+        fighter.vy >= toFixed(-1.5);
+      fighter.vy -= isAirUltHang ? fpMul(def.gravity, toFixed(0.22)) : def.gravity;
       if (fighter.vx !== 0) {
         const drag = AIR_FRICTION;
         if (fpAbs(fighter.vx) <= drag) fighter.vx = 0;
@@ -1853,10 +1852,17 @@ function applyPendingHits(
       const aDef = defs[hit.attackerIdx];
       if (aDef.hasIaijutsu && defender.hp > 0 && hit.sourceMoveId) {
         if (hit.sourceMoveId === 'heavy') {
-          defender.sakuraMarkOwner = attacker.playerIndex;
-          defender.sakuraMarkTimer = 18; // 0.30s delayed cross-slash detonation right on sheathing!
-          defender.sakuraMarkAutoDetonate = true;
-          defender.sakuraMarkDouble = false;
+          if (defender.sakuraMarkTimer > 0 && defender.sakuraMarkOwner === attacker.playerIndex) {
+            // Target already carries Feiying's Sakura Mark -> trigger delayed sheathing explosion 2nd hit!
+            defender.sakuraMarkTimer = 18;
+            defender.sakuraMarkAutoDetonate = true;
+          } else {
+            // Unmarked target -> deal 1 hit and plant persistent Sakura Mark (no follow-up explosion).
+            defender.sakuraMarkOwner = attacker.playerIndex;
+            defender.sakuraMarkTimer = 120;
+            defender.sakuraMarkAutoDetonate = false;
+            defender.sakuraMarkDouble = false;
+          }
         } else if (hit.sourceMoveId === 'skill') {
           if (hit.isFollowUpHitInMove) {
             // Follow-up hit within the same Skill cast (e.g. Frame 5 rear reverse-slash):

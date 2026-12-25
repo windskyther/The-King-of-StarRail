@@ -41,6 +41,7 @@ export const FIREFLY_SPRITE_MANIFEST: CharacterSpriteManifest = {
     v2_08: './assets/sprites/firefly/v2_08_vfx.png',
   },
   portraitUrl: './assets/portraits/firefly.png',
+  ultimateIconUrl: './assets/icons/ultimates/firefly.png',
   scale: 1,
   hasNativeKnockdown: true,
   clips: {
@@ -437,6 +438,7 @@ export const DANHENG_SPRITE_MANIFEST: CharacterSpriteManifest = {
     dh_07: './assets/sprites/danheng/v2_07_vfx.png',
   },
   portraitUrl: './assets/portraits/danheng.png',
+  ultimateIconUrl: './assets/icons/ultimates/danheng.png',
   scale: 1,
   hasNativeKnockdown: true,
   clips: {
@@ -774,6 +776,7 @@ export const AGLAEA_SPRITE_MANIFEST: CharacterSpriteManifest = {
     ag_08: './assets/sprites/aglaea/v2_08_puppet_b.png',
   },
   portraitUrl: './assets/portraits/aglaea.png',
+  ultimateIconUrl: './assets/icons/ultimates/aglaea.png',
   scale: 1,
   hasNativeKnockdown: true,
   clips: {
@@ -1163,6 +1166,7 @@ export const FEIYING_SPRITE_MANIFEST: CharacterSpriteManifest = {
     fy_11: './assets/sprites/feiying/v2_11_air_somersault.png',
   },
   portraitUrl: './assets/portraits/feiying.png',
+  ultimateIconUrl: './assets/icons/ultimates/feiying.png',
   scale: 1,
   hasNativeKnockdown: true,
   clips: {
