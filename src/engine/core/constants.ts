@@ -54,6 +54,7 @@ export const AIR_DASH_DURATION = animFrames(2); // 2f @ 12 FPS (10 sim ticks)
 export const VARIABLE_JUMP_CUT_MIN_VY = toFixed(4.4);
 export const VARIABLE_JUMP_CUT_MULT = toFixed(0.56);
 export const PERFECT_GUARD_WINDOW = 6;
+export const PERFECT_GUARD_HITSTOP = 18; // ~300ms crisp freeze-frame on Perfect Guard
 export const PERFECT_GUARD_SP_GAIN = 1;
 export const PERFECT_GUARD_ENERGY_GAIN = 18;
 export const KO_SLOWMO_FRAMES = animFrames(7); // 7f @ 12 FPS (35 sim ticks)

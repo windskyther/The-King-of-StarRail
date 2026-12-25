@@ -39,6 +39,7 @@ import {
   MAX_ENERGY,
   MAX_SP,
   PERFECT_GUARD_ENERGY_GAIN,
+  PERFECT_GUARD_HITSTOP,
   PERFECT_GUARD_SP_GAIN,
   ROUND_OVER_FRAMES,
   ROUNDS_TO_WIN,
@@ -514,7 +515,12 @@ function startMove(
   return true;
 }
 
-function canGuardIncoming(defender: FighterState, attackerX: number): boolean {
+function addFighterEnergy(fighter: FighterState, amount: number): void {
+  if (amount <= 0 || fighter.enhancedFrames > 0) return;
+  fighter.energy = Math.min(MAX_ENERGY, fighter.energy + amount);
+}
+
+function canGuardIncoming(defender: FighterState): boolean {
   if (!defender.grounded) return false;
   if (
     defender.action !== 'idle' &&
@@ -526,14 +532,7 @@ function canGuardIncoming(defender: FighterState, attackerX: number): boolean {
   ) {
     return false;
   }
-  const input = getLatestInput(defender);
-  if (hasInput(input, InputBits.GUARD)) return true;
-
-  // Classic fighting game auto-guard: holding away from the attacker's position.
-  const attackerIsRight = attackerX >= defender.x;
-  return attackerIsRight
-    ? hasInput(input, InputBits.LEFT)
-    : hasInput(input, InputBits.RIGHT);
+  return hasInput(getLatestInput(defender), InputBits.DOWN);
 }
 
 function dropThroughPlatform(fighter: FighterState): void {
@@ -634,7 +633,7 @@ function stepFighterTimers(fighter: FighterState, trainingMode: boolean): void {
     fighter.hp = Math.min(fighter.maxHp, fighter.hp + 18);
     fighter.toughness = Math.min(fighter.maxToughness, fighter.toughness + 5);
     if (fighter.sp < STARTING_SP) fighter.sp = STARTING_SP;
-    fighter.energy = Math.min(MAX_ENERGY, fighter.energy + 3);
+    addFighterEnergy(fighter, 3);
   }
 }
 
@@ -708,10 +707,10 @@ function stepFighterBehavior(
 
     case 'knockdown': {
       fighter.stunFrames -= 1;
-      // Quick tech wakeup if player taps UP or GUARD after first 10 frames!
+      // Quick tech wakeup if player taps UP or DASH after first 10 frames!
       const techPressed =
         fighter.actionFrame >= 10 &&
-        (isJustPressed(fighter, InputBits.UP) || isJustPressed(fighter, InputBits.GUARD));
+        (isJustPressed(fighter, InputBits.UP) || isJustPressed(fighter, InputBits.DASH));
       if ((fighter.stunFrames <= 0 || techPressed) && fighter.grounded) {
         fighter.action = 'wakeup';
         fighter.actionFrame = 0;
@@ -1052,16 +1051,21 @@ function stepFighterBehavior(
         }
       }
 
-      // 5. Mid-air Dash (Direction + Guard OR double-tap Left/Right — turns freely in air!).
-      const guardJust = isJustPressed(fighter, InputBits.GUARD);
+      // 5. Mid-air Dash (dedicated DASH button OR double-tap Left/Right — turns freely in air!).
+      const dashJust = isJustPressed(fighter, InputBits.DASH);
       const doubleTapAir = detectDoubleTapHorizontal(fighter);
       if (fighter.airDashesRemaining > 0) {
-        if ((guardJust && hasInput(input, InputBits.RIGHT)) || doubleTapAir === 1) {
-          triggerAirDash(fighter, def, 1, events);
+        if (doubleTapAir !== 0) {
+          triggerAirDash(fighter, def, doubleTapAir, events);
           return;
         }
-        if ((guardJust && hasInput(input, InputBits.LEFT)) || doubleTapAir === -1) {
-          triggerAirDash(fighter, def, -1, events);
+        if (dashJust) {
+          const airDir: 1 | -1 = hasInput(input, InputBits.RIGHT)
+            ? 1
+            : hasInput(input, InputBits.LEFT)
+              ? -1
+              : fighter.facing;
+          triggerAirDash(fighter, def, airDir, events);
           return;
         }
       }
@@ -1103,7 +1107,32 @@ function stepFighterBehavior(
         }
       }
 
-      if (hasInput(input, InputBits.GUARD) && !hasInput(input, InputBits.LEFT) && !hasInput(input, InputBits.RIGHT)) {
+      const wantDir: -1 | 0 | 1 = hasInput(input, InputBits.RIGHT)
+        ? 1
+        : hasInput(input, InputBits.LEFT)
+          ? -1
+          : 0;
+
+      if (isJustPressed(fighter, InputBits.DASH)) {
+        const dashDir = (wantDir !== 0 ? wantDir : fighter.facing) as 1 | -1;
+        fighter.facing = dashDir;
+        fighter.action = 'dash_f';
+        fighter.actionFrame = 0;
+        fighter.vx = def.dashSpeedF * dashDir;
+        events.push({
+          type: 'dash',
+          player: fighter.playerIndex,
+          x: fighter.x,
+          y: fighter.y,
+          forward: true,
+          air: false,
+        });
+        return;
+      }
+
+      if (hasInput(input, InputBits.DOWN)) {
+        if (opponent.x > fighter.x) fighter.facing = 1;
+        else if (opponent.x < fighter.x) fighter.facing = -1;
         fighter.action = 'guard';
         fighter.actionFrame = 0;
         fighter.vx = 0;
@@ -1118,11 +1147,6 @@ function stepFighterBehavior(
       }
 
       // Immediate reverse if player snaps stick back the other way!
-      const wantDir: -1 | 0 | 1 = hasInput(input, InputBits.RIGHT)
-        ? 1
-        : hasInput(input, InputBits.LEFT)
-          ? -1
-          : 0;
       if (wantDir !== 0 && wantDir !== fighter.facing) {
         startTurn(fighter, wantDir, events);
         return;
@@ -1278,18 +1302,18 @@ function stepFighterBehavior(
         }
       }
 
-      // 2. Drop through one-way elevated platform (DOWN + GUARD or double-tap DOWN)!
+      // 2. Drop through one-way elevated platform (DOWN + DASH or double-tap DOWN)!
       if (
         fighter.standingPlatformId !== null &&
-        ((hasInput(input, InputBits.DOWN) && isJustPressed(fighter, InputBits.GUARD)) ||
+        ((hasInput(input, InputBits.DOWN) && isJustPressed(fighter, InputBits.DASH)) ||
           detectDoubleTapDown(fighter))
       ) {
         dropThroughPlatform(fighter);
         return;
       }
 
-      // 3. Directional Dash (Direction + Guard button tap OR double-tap Left/Right).
-      const guardJustPressed = isJustPressed(fighter, InputBits.GUARD);
+      // 3. Dedicated Dash (DASH button tap OR double-tap Left/Right).
+      const dashJustPressed = isJustPressed(fighter, InputBits.DASH);
       const doubleTapDir = detectDoubleTapHorizontal(fighter);
       const wantDir: -1 | 0 | 1 = hasInput(input, InputBits.RIGHT)
         ? 1
@@ -1297,8 +1321,8 @@ function stepFighterBehavior(
           ? -1
           : 0;
 
-      if ((guardJustPressed && wantDir !== 0) || doubleTapDir !== 0) {
-        const dashDir = (doubleTapDir !== 0 ? doubleTapDir : wantDir) as 1 | -1;
+      if (dashJustPressed || doubleTapDir !== 0) {
+        const dashDir = (doubleTapDir !== 0 ? doubleTapDir : wantDir !== 0 ? wantDir : fighter.facing) as 1 | -1;
         fighter.facing = dashDir;
         fighter.action = 'dash_f';
         fighter.actionFrame = 0;
@@ -1314,16 +1338,7 @@ function stepFighterBehavior(
         return;
       }
 
-      // 4. Dedicated Guard hold (auto-faces opponent!).
-      if (hasInput(input, InputBits.GUARD)) {
-        if (opponent.x > fighter.x) fighter.facing = 1;
-        else if (opponent.x < fighter.x) fighter.facing = -1;
-        fighter.action = 'guard';
-        fighter.vx = 0;
-        return;
-      }
-
-      // 5. Jump (supports buffered jump right upon landing!).
+      // 4. Jump (supports buffered jump right upon landing!).
       if (hasInput(input, InputBits.UP) || fighter.jumpBufferFrames > 0) {
         if (wantDir !== 0) fighter.facing = wantDir;
         fighter.action = 'jump_squat';
@@ -1332,13 +1347,12 @@ function stepFighterBehavior(
         return;
       }
 
-      // 6. Crouch (also allows turning while crouching!).
+      // 5. Bound Crouch + Guard (DOWN — auto-faces opponent!).
       if (hasInput(input, InputBits.DOWN)) {
-        if (wantDir !== 0 && wantDir !== fighter.facing) {
-          fighter.facing = wantDir;
-        }
-        if (fighter.action !== 'crouch') {
-          fighter.action = 'crouch';
+        if (opponent.x > fighter.x) fighter.facing = 1;
+        else if (opponent.x < fighter.x) fighter.facing = -1;
+        if (fighter.action !== 'guard') {
+          fighter.action = 'guard';
           fighter.actionFrame = 0;
         }
         fighter.vx = 0;
@@ -1736,13 +1750,13 @@ function applyPendingHits(
     }
 
     const attackerPosX = hit.sourceProjectileId !== undefined ? hit.x : attacker.x;
-    const blocked = canGuardIncoming(defender, attackerPosX);
+    const blocked = canGuardIncoming(defender);
     const pushDir = defender.x >= attackerPosX ? 1 : -1;
 
     if (blocked && defender.guardJustPressedFrames > 0) {
       // --- PERFECT GUARD PARRY (and Feiying's 150ms Foresight Counter-Iaijutsu!) ---
       defender.guardJustPressedFrames = 0;
-      defender.energy = Math.min(MAX_ENERGY, defender.energy + PERFECT_GUARD_ENERGY_GAIN);
+      addFighterEnergy(defender, PERFECT_GUARD_ENERGY_GAIN);
       if (defender.sp < MAX_SP) {
         defender.sp = Math.min(MAX_SP, defender.sp + PERFECT_GUARD_SP_GAIN);
         events.push({ type: 'sp_gain', player: defender.playerIndex, sp: defender.sp });
@@ -1753,7 +1767,7 @@ function applyPendingHits(
         state.parryFlashFrames = animFrames(3); // Exact 3f @ 12 FPS cross-star flare!
         state.parryFlashX = hit.x;
         state.parryFlashY = hit.y;
-        maxHitstop = Math.max(maxHitstop, 7); // ~116ms crisp foresight hitstop!
+        maxHitstop = Math.max(maxHitstop, PERFECT_GUARD_HITSTOP);
         events.push({
           type: 'perfect_guard',
           defender: hit.defenderIdx,
@@ -1773,7 +1787,7 @@ function applyPendingHits(
         attacker.vx = -pushDir * toFixed(3.2);
       }
       attacker.lastFrameAdvantage = defender.stunFrames - hit.attackerRemainingFrames;
-      maxHitstop = Math.max(maxHitstop, 10);
+      maxHitstop = Math.max(maxHitstop, PERFECT_GUARD_HITSTOP);
 
       events.push({
         type: 'perfect_guard',
@@ -1797,11 +1811,8 @@ function applyPendingHits(
       defender.toughness = Math.max(0, defender.toughness - hit.guardToughnessDamage);
       defender.toughnessRegenCooldown = TOUGHNESS_REGEN_DELAY;
 
-      attacker.energy = Math.min(MAX_ENERGY, attacker.energy + hit.energyGainOnBlock);
-      defender.energy = Math.min(
-        MAX_ENERGY,
-        defender.energy + Math.trunc(hit.energyGainOnBlock / 2) + 2,
-      );
+      addFighterEnergy(attacker, hit.energyGainOnBlock);
+      addFighterEnergy(defender, Math.trunc(hit.energyGainOnBlock / 2) + 2);
 
       defender.vx = pushDir * Math.trunc((hit.knockbackX * 70) / 100);
       defender.action = 'blockstun';
@@ -1849,11 +1860,8 @@ function applyPendingHits(
         }
       }
 
-      attacker.energy = Math.min(MAX_ENERGY, attacker.energy + hit.energyGainOnHit);
-      defender.energy = Math.min(
-        MAX_ENERGY,
-        defender.energy + Math.trunc((Math.trunc(hit.energyGainOnHit * 0.7) + 3) / 2),
-      );
+      addFighterEnergy(attacker, hit.energyGainOnHit);
+      addFighterEnergy(defender, Math.trunc((Math.trunc(hit.energyGainOnHit * 0.7) + 3) / 2));
 
       defender.currentMove = null;
       defender.moveHasConnected = false;
@@ -1978,7 +1986,7 @@ function triggerWeaknessBreak(
   defender.standingPlatformId = null;
   defender.vx = (defender.x >= attacker.x ? 1 : -1) * toFixed(3.8);
   defender.vy = toFixed(5.2);
-  attacker.energy = Math.min(MAX_ENERGY, attacker.energy + 12);
+  addFighterEnergy(attacker, 12);
 
   events.push({
     type: 'weakness_break',
@@ -2013,7 +2021,7 @@ function applyDamageToPuppet(
   puppet.hp = Math.max(0, puppet.hp - damage);
   puppet.hitFlashFrames = 8;
 
-  attacker.energy = Math.min(attacker.maxEnergy, attacker.energy + energyGain);
+  addFighterEnergy(attacker, energyGain);
   state.hitstopFrames = Math.max(state.hitstopFrames, Math.max(2, Math.trunc(hitstop / 2)));
 
   events.push({

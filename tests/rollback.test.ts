@@ -10,7 +10,7 @@ import { STAGE_MAP } from '../src/game/data/stages';
 
 function scriptP0Input(frame: number): FrameInput {
   if (frame < 20) return InputBits.RIGHT;
-  if (frame === 22) return InputBits.RIGHT | InputBits.GUARD; // Forward dash
+  if (frame === 22) return InputBits.RIGHT | InputBits.DASH; // Forward dash
   if (frame >= 38 && frame <= 44) return InputBits.LIGHT;
   if (frame >= 55 && frame <= 57) return InputBits.SKILL;
   if (frame >= 80 && frame < 105) return InputBits.RIGHT;
@@ -22,7 +22,7 @@ function scriptP0Input(frame: number): FrameInput {
 
 function scriptP1Input(frame: number): FrameInput {
   if (frame < 24) return InputBits.LEFT;
-  if (frame >= 35 && frame <= 46) return InputBits.RIGHT | InputBits.GUARD;
+  if (frame >= 35 && frame <= 46) return InputBits.DOWN;
   if (frame === 62) return InputBits.SKILL; // Wind Blade projectile!
   if (frame >= 90 && frame <= 105) return InputBits.LEFT;
   if (frame === 115) return InputBits.LIGHT;

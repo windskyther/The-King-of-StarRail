@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { VIEWPORT_HEIGHT } from '../src/engine/core/constants';
+import { PERFECT_GUARD_HITSTOP, VIEWPORT_HEIGHT } from '../src/engine/core/constants';
 import { stepSimulation } from '../src/engine/core/simulation';
 import { createInitialGameState } from '../src/engine/core/stateFactory';
 import { fromFixed, toFixed } from '../src/engine/math/fixed';
@@ -36,8 +36,8 @@ describe('Jumpable Platforms & Combat Feel Upgrades', () => {
     expect(state.fighters[0].standingPlatformId).toBe(leftPlat.id);
     expect(state.fighters[0].y).toBe(leftPlat.y);
 
-    // Drop cleanly through the elevated platform via DOWN + GUARD!
-    stepSimulation(state, [InputBits.DOWN | InputBits.GUARD, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
+    // Drop cleanly through the elevated platform via DOWN + DASH!
+    stepSimulation(state, [InputBits.DOWN | InputBits.DASH, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
     expect(state.fighters[0].grounded).toBe(false);
     expect(state.fighters[0].standingPlatformId).toBeNull();
 
@@ -71,10 +71,10 @@ describe('Jumpable Platforms & Combat Feel Upgrades', () => {
     expect(evsJump.some((e) => e.type === 'jump' && e.doubleJump)).toBe(true);
     expect(state.fighters[0].airJumpsRemaining).toBe(0);
 
-    // Execute Mid-Air Dash via RIGHT + GUARD!
+    // Execute Mid-Air Dash via RIGHT + DASH!
     const evsDash = stepSimulation(
       state,
-      [InputBits.RIGHT | InputBits.GUARD, InputBits.NONE],
+      [InputBits.RIGHT | InputBits.DASH, InputBits.NONE],
       FIGHTER_ROSTER,
       STAGE_MAP,
     );
@@ -108,12 +108,12 @@ describe('Jumpable Platforms & Combat Feel Upgrades', () => {
     stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
     stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
 
-    // P2 taps GUARD right before impact (within 6-frame Perfect Guard window!)
+    // P2 taps DOWN (bound Crouch+Guard) right before impact (within 6-frame Perfect Guard window!)
     let parried = false;
     for (let f = 0; f < 6; f++) {
       const evs = stepSimulation(
         state,
-        [InputBits.NONE, InputBits.GUARD],
+        [InputBits.NONE, InputBits.DOWN],
         FIGHTER_ROSTER,
         STAGE_MAP,
       );
@@ -124,6 +124,7 @@ describe('Jumpable Platforms & Combat Feel Upgrades', () => {
     }
 
     expect(parried).toBe(true);
+    expect(state.hitstopFrames).toBe(PERFECT_GUARD_HITSTOP);
     expect(state.fighters[1].hp).toBe(initialHp);
     expect(state.fighters[1].toughness).toBe(initialTough);
     expect(state.fighters[1].sp).toBe(3);

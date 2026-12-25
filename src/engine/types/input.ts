@@ -5,14 +5,14 @@
 export const InputBits = {
   NONE: 0,
   UP: 1 << 0,
-  DOWN: 1 << 1,
+  DOWN: 1 << 1,      // 下蹲 / 格挡 (Crouch & Guard)
   LEFT: 1 << 2,
   RIGHT: 1 << 3,
   LIGHT: 1 << 4,     // 普攻 (Basic Attack — builds SP)
   HEAVY: 1 << 5,     // 重击 (Heavy Attack)
   SKILL: 1 << 6,     // 战技 (HSR Skill — costs 1 SP, high Toughness damage)
   ULTIMATE: 1 << 7,  // 终结技 (Ultimate — costs 100 Energy)
-  GUARD: 1 << 8,     // 格挡 / 方向+格挡=冲刺 (Guard / Dash)
+  DASH: 1 << 8,      // 冲刺 (Dedicated Dash — ground & air)
 } as const;
 
 export type FrameInput = number;

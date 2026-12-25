@@ -40,7 +40,7 @@ export function getFighterHurtbox(fighter: FighterState, def: FighterDef): AABB 
   if (!fighter.grounded || fighter.action === 'airborne') {
     return boxToWorldAABB(fighter.x, fighter.y, fighter.facing, def.airHurtbox);
   }
-  if (fighter.action === 'crouch' || fighter.action === 'knockdown') {
+  if (fighter.action === 'crouch' || fighter.action === 'guard' || fighter.action === 'knockdown') {
     return boxToWorldAABB(fighter.x, fighter.y, fighter.facing, def.crouchingHurtbox);
   }
   return boxToWorldAABB(fighter.x, fighter.y, fighter.facing, def.standingHurtbox);

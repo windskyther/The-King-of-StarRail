@@ -157,7 +157,7 @@ describe('GameSession online pairing mode', () => {
 
     for (let f = 0; f < 120; f++) {
       const p1In = f < 40 ? InputBits.RIGHT : f === 55 ? InputBits.LIGHT : InputBits.NONE;
-      const p2In = f < 40 ? InputBits.LEFT : f === 58 ? InputBits.GUARD : InputBits.NONE;
+      const p2In = f < 40 ? InputBits.LEFT : f === 58 ? InputBits.DOWN : InputBits.NONE;
       pair.stepClock();
       host.update(FIXED_DT_MS, () => p1In, () => InputBits.NONE);
       guest.update(FIXED_DT_MS, () => InputBits.NONE, () => p2In);

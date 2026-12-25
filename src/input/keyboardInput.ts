@@ -10,7 +10,7 @@ interface PlayerKeyMap {
   heavy: string[];
   skill: string[];
   ultimate: string[];
-  guard: string[];
+  dash: string[];
 }
 
 const P1_KEYS: PlayerKeyMap = {
@@ -22,7 +22,7 @@ const P1_KEYS: PlayerKeyMap = {
   heavy: ['KeyK'],
   skill: ['KeyL'],
   ultimate: ['KeyU'],
-  guard: ['KeyI', 'ShiftLeft'],
+  dash: ['KeyI', 'ShiftLeft'],
 };
 
 const P2_KEYS: PlayerKeyMap = {
@@ -34,7 +34,7 @@ const P2_KEYS: PlayerKeyMap = {
   heavy: ['Numpad2', 'Period'],
   skill: ['Numpad3', 'Slash'],
   ultimate: ['Numpad4', 'Semicolon'],
-  guard: ['Numpad5', 'Quote', 'ShiftRight'],
+  dash: ['Numpad5', 'Quote', 'ShiftRight'],
 };
 
 const PREVENT_SCROLL_CODES = new Set([
@@ -121,7 +121,7 @@ export class LocalInputManager {
     if (this.anyHeld(map.heavy)) mask |= InputBits.HEAVY;
     if (this.anyHeld(map.skill)) mask |= InputBits.SKILL;
     if (this.anyHeld(map.ultimate)) mask |= InputBits.ULTIMATE;
-    if (this.anyHeld(map.guard)) mask |= InputBits.GUARD;
+    if (this.anyHeld(map.dash)) mask |= InputBits.DASH;
     return mask;
   }
 
@@ -143,13 +143,13 @@ export class LocalInputManager {
     if (axisX < -0.45 || pad.buttons[14]?.pressed) mask |= InputBits.LEFT;
     if (axisX > 0.45 || pad.buttons[15]?.pressed) mask |= InputBits.RIGHT;
 
-    // Standard gamepad face buttons: X=Light, Y/B=Heavy, A/RB=Skill, LB/RT=Ultimate, LT=Guard
+    // Standard gamepad face buttons: X=Light, Y/B=Heavy, A/RB=Skill, LB/RT=Ultimate, LT=Dash
     if (pad.buttons[2]?.pressed) mask |= InputBits.LIGHT;
     if (pad.buttons[3]?.pressed) mask |= InputBits.HEAVY;
     if (pad.buttons[1]?.pressed) mask |= InputBits.SKILL;
     if (pad.buttons[5]?.pressed || pad.buttons[7]?.pressed) mask |= InputBits.ULTIMATE;
     if (pad.buttons[0]?.pressed || pad.buttons[4]?.pressed || pad.buttons[6]?.pressed) {
-      mask |= InputBits.GUARD;
+      mask |= InputBits.DASH;
     }
 
     return mask;

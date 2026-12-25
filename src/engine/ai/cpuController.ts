@@ -15,7 +15,6 @@ export function computeCpuInput(state: GameState, player: PlayerIndex): FrameInp
   const dy = opp.y - me.y;
   const dist = fpAbs(dx);
   const towardBit = dx >= 0 ? InputBits.RIGHT : InputBits.LEFT;
-  const awayBit = dx >= 0 ? InputBits.LEFT : InputBits.RIGHT;
 
   const roll =
     (((state.frame * 2654435761) ^ (me.x >> 4) ^ (opp.x >> 3) ^ (me.y >> 3) ^ (player * 97)) >>> 0) %
@@ -27,7 +26,7 @@ export function computeCpuInput(state: GameState, player: PlayerIndex): FrameInp
       return InputBits.HEAVY; // Tap Weave Swap dodge!
     }
     if (roll < 58) {
-      return awayBit | InputBits.GUARD;
+      return InputBits.DOWN;
     }
     if (roll < 72 && me.energy >= 100) {
       return InputBits.ULTIMATE;
@@ -40,7 +39,7 @@ export function computeCpuInput(state: GameState, player: PlayerIndex): FrameInp
       const pDist = fpAbs(proj.x - me.x);
       const pDy = fpAbs(proj.y - (me.y + toFixed(36)));
       if (pDist < toFixed(115) && pDy < toFixed(46)) {
-        return roll < 50 ? awayBit | InputBits.GUARD : InputBits.UP | towardBit;
+        return roll < 50 ? InputBits.DOWN : InputBits.UP | towardBit;
       }
     }
   }
@@ -59,7 +58,7 @@ export function computeCpuInput(state: GameState, player: PlayerIndex): FrameInp
   // 4. Vertical platform drop / dive attack: we are on a platform above the opponent!
   if (dy < toFixed(-48)) {
     if (me.grounded && me.standingPlatformId !== null && dist < toFixed(130) && state.frame % 16 === 0) {
-      return InputBits.DOWN | InputBits.GUARD; // Drop through platform!
+      return InputBits.DOWN | InputBits.DASH; // Drop through platform!
     }
     if (!me.grounded && dist < toFixed(95) && state.frame % 5 === 0) {
       return InputBits.HEAVY; // Aerial dive attack onto opponent below!
@@ -100,7 +99,7 @@ export function computeCpuInput(state: GameState, player: PlayerIndex): FrameInp
       if (roll < 42) return InputBits.LIGHT;
       if (roll < 68) return InputBits.HEAVY;
       if (roll < 88 && me.sp >= skillSpNeed) return InputBits.SKILL;
-      return awayBit | InputBits.GUARD;
+      return InputBits.DOWN;
     }
     return towardBit;
   }
@@ -110,14 +109,14 @@ export function computeCpuInput(state: GameState, player: PlayerIndex): FrameInp
     const skillSpNeed = me.puppet && !me.puppet.active ? 3 : 1;
     if (state.frame % 17 === 0) {
       if (me.sp >= skillSpNeed && roll < 34) return InputBits.SKILL;
-      if (roll < 58) return towardBit | InputBits.GUARD;
+      if (roll < 58) return towardBit | InputBits.DASH;
       if (roll < 78) return InputBits.UP | towardBit;
     }
     return towardBit;
   }
 
   if (state.frame % 22 === 0 && roll < 52) {
-    return towardBit | InputBits.GUARD;
+    return towardBit | InputBits.DASH;
   }
   return towardBit;
 }

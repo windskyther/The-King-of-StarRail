@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PERFECT_GUARD_HITSTOP } from '../src/engine/core/constants';
 import { stepSimulation } from '../src/engine/core/simulation';
 import { createInitialGameState } from '../src/engine/core/stateFactory';
 import { fromFixed, toFixed } from '../src/engine/math/fixed';
@@ -160,17 +161,17 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     state.fighters[1].x = toFixed(368);
     state.fighters[1].toughness = 18; // Close to breaking!
 
-    // Hold GUARD for 7 frames first so the 6-frame Perfect Guard window expires (testing standard Guard!)
+    // Hold DOWN (bound Crouch+Guard) for 7 frames first so the 6-frame Perfect Guard window expires (testing standard Guard!)
     for (let i = 0; i < 7; i++) {
-      stepSimulation(state, [InputBits.NONE, InputBits.GUARD], FIGHTER_ROSTER);
+      stepSimulation(state, [InputBits.NONE, InputBits.DOWN], FIGHTER_ROSTER);
     }
 
-    // P2 holds GUARD while P1 uses Skill (high guard toughness damage = 24 > 18!)
-    stepSimulation(state, [InputBits.SKILL, InputBits.GUARD], FIGHTER_ROSTER);
+    // P2 holds DOWN while P1 uses Skill (high guard toughness damage = 24 > 18!)
+    stepSimulation(state, [InputBits.SKILL, InputBits.DOWN], FIGHTER_ROSTER);
 
     let broke = false;
     for (let i = 0; i < 30; i++) {
-      const evs = stepSimulation(state, [InputBits.NONE, InputBits.GUARD], FIGHTER_ROSTER);
+      const evs = stepSimulation(state, [InputBits.NONE, InputBits.DOWN], FIGHTER_ROSTER);
       if (evs.some((e) => e.type === 'weakness_break')) {
         broke = true;
         break;
@@ -429,18 +430,25 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
     stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
 
-    // Feiying presses & holds GUARD right inside the 150ms (9-tick) Foresight window -> auto triggers parry_counter & parryFlash!
+    // Feiying presses & holds DOWN (bound Crouch+Guard) right inside the 150ms (9-tick) Foresight window -> auto triggers parry_counter & parryFlash with hitstop!
     let sawParryCounter = false;
+    let sawParryHitstop = false;
     let sawDoubleDetonate = false;
-    for (let i = 0; i < 60; i++) {
-      const p0In = i < 6 ? InputBits.GUARD : InputBits.NONE;
+    for (let i = 0; i < 85; i++) {
+      const p0In = i < 6 ? InputBits.DOWN : InputBits.NONE;
       const evs = stepSimulation(state, [p0In, InputBits.NONE], FIGHTER_ROSTER);
-      if (state.fighters[0].currentMove === 'parry_counter') sawParryCounter = true;
+      if (state.fighters[0].currentMove === 'parry_counter') {
+        if (!sawParryCounter && state.hitstopFrames === PERFECT_GUARD_HITSTOP) {
+          sawParryHitstop = true;
+        }
+        sawParryCounter = true;
+      }
       if (evs.some((e) => e.type === 'sakura_detonate' && e.doubleDamage)) {
         sawDoubleDetonate = true;
       }
     }
     expect(sawParryCounter).toBe(true);
+    expect(sawParryHitstop).toBe(true);
     expect(sawDoubleDetonate).toBe(true);
 
     // 3. Pink Fox Spirit Ultimate fires cleanly with Super Flash + Sakura Detonation!
@@ -1046,5 +1054,141 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     expect(connected).toBe(true);
     expect(state.fighters[0].energy).toBe(7);
     expect(state.fighters[1].energy).toBe(3);
+  });
+
+  it('prevents Firefly and Aglaea from gaining Ultimate energy while enhancedFrames > 0', () => {
+    for (const def of [FIREFLY_DEF, AGLAEA_DEF]) {
+      const state = createInitialGameState(def, DANHENG_DEF, { skipIntro: true });
+      state.fighters[0].x = toFixed(420);
+      state.fighters[1].x = toFixed(468);
+      state.fighters[0].energy = 0;
+      state.fighters[0].enhancedFrames = 300;
+
+      // 1. Landing an attack while enhanced must gain 0 energy.
+      stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+      let connected = false;
+      for (let i = 0; i < 14; i++) {
+        stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+        if (state.fighters[0].moveHasConnected) {
+          connected = true;
+          break;
+        }
+      }
+      expect(connected).toBe(true);
+      expect(state.fighters[0].energy).toBe(0);
+
+      // 2. Taking an unblocked hit while enhanced must gain 0 energy.
+      state.fighters[0].action = 'idle';
+      state.fighters[0].currentMove = null;
+      state.fighters[0].stunFrames = 0;
+      state.fighters[1].action = 'idle';
+      state.fighters[1].currentMove = null;
+      state.fighters[1].stunFrames = 0;
+      state.fighters[1].x = state.fighters[0].x + toFixed(46);
+      state.hitstopFrames = 0;
+
+      stepSimulation(state, [InputBits.NONE, InputBits.LIGHT], FIGHTER_ROSTER);
+      let gotHit = false;
+      for (let i = 0; i < 14; i++) {
+        const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+        if (evs.some((e) => e.type === 'hit' && e.defender === 0 && !e.blocked)) {
+          gotHit = true;
+          break;
+        }
+      }
+      expect(gotHit).toBe(true);
+      expect(state.fighters[0].energy).toBe(0);
+
+      // 3. Triggering Perfect Guard while enhanced must gain 0 energy.
+      state.fighters[0].action = 'idle';
+      state.fighters[0].currentMove = null;
+      state.fighters[0].stunFrames = 0;
+      state.fighters[0].guardJustPressedFrames = 0;
+      state.fighters[1].action = 'idle';
+      state.fighters[1].currentMove = null;
+      state.fighters[1].stunFrames = 0;
+      state.fighters[1].x = state.fighters[0].x + toFixed(46);
+      state.hitstopFrames = 0;
+
+      stepSimulation(state, [InputBits.NONE, InputBits.LIGHT], FIGHTER_ROSTER);
+      stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      let parried = false;
+      for (let i = 0; i < 6; i++) {
+        const evs = stepSimulation(state, [InputBits.DOWN, InputBits.NONE], FIGHTER_ROSTER);
+        if (evs.some((e) => e.type === 'perfect_guard' && e.defender === 0)) {
+          parried = true;
+          break;
+        }
+      }
+      expect(parried).toBe(true);
+      expect(state.fighters[0].energy).toBe(0);
+
+      // 4. Once enhancedFrames expires, energy gain resumes normally.
+      state.fighters[0].enhancedFrames = 0;
+      state.fighters[0].action = 'idle';
+      state.fighters[0].currentMove = null;
+      state.fighters[0].stunFrames = 0;
+      state.fighters[1].action = 'idle';
+      state.fighters[1].currentMove = null;
+      state.fighters[1].stunFrames = 0;
+      state.fighters[1].x = state.fighters[0].x + toFixed(46);
+      state.hitstopFrames = 0;
+
+      stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+      let postEnhancedHit = false;
+      for (let i = 0; i < 14; i++) {
+        stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+        if (state.fighters[0].moveHasConnected) {
+          postEnhancedHit = true;
+          break;
+        }
+      }
+      expect(postEnhancedHit).toBe(true);
+      expect(state.fighters[0].energy).toBeGreaterThan(0);
+    }
+  });
+
+  it('binds Crouch and Guard on DOWN while DASH exclusively triggers dash (never guards)', () => {
+    const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    state.fighters[0].x = toFixed(420);
+    state.fighters[1].x = toFixed(466);
+
+    // Holding DOWN immediately enters bound crouch-guard stance.
+    stepSimulation(state, [InputBits.NONE, InputBits.DOWN], FIGHTER_ROSTER);
+    expect(state.fighters[1].action).toBe('guard');
+
+    // Hold DOWN past Perfect Guard window and confirm incoming light_1 is blocked.
+    for (let i = 0; i < 7; i++) {
+      stepSimulation(state, [InputBits.NONE, InputBits.DOWN], FIGHTER_ROSTER);
+    }
+    stepSimulation(state, [InputBits.LIGHT, InputBits.DOWN], FIGHTER_ROSTER);
+    let blocked = false;
+    for (let i = 0; i < 14; i++) {
+      const evs = stepSimulation(state, [InputBits.NONE, InputBits.DOWN], FIGHTER_ROSTER);
+      if (evs.some((e) => e.type === 'hit' && e.defender === 1 && e.blocked)) {
+        blocked = true;
+        break;
+      }
+    }
+    expect(blocked).toBe(true);
+
+    // Pressing DASH alone (no direction held) executes pure dash_f on the ground and never enters guard!
+    const dashState = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    const evsDash = stepSimulation(dashState, [InputBits.DASH, InputBits.NONE], FIGHTER_ROSTER);
+    expect(dashState.fighters[0].action).toBe('dash_f');
+    expect(dashState.fighters[0].vx).toBeGreaterThan(0);
+    expect(evsDash.some((e) => e.type === 'dash' && !e.air)).toBe(true);
+
+    // Pressing DASH alone in mid-air executes pure air-dash!
+    for (let f = 0; f < 10; f++) {
+      stepSimulation(dashState, [f < 6 ? InputBits.UP : InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    }
+    dashState.fighters[0].grounded = false;
+    dashState.fighters[0].action = 'airborne';
+    dashState.fighters[0].airDashesRemaining = 1;
+    const evsAirDash = stepSimulation(dashState, [InputBits.DASH, InputBits.NONE], FIGHTER_ROSTER);
+    expect(dashState.fighters[0].action).toBe('dash_f');
+    expect(evsAirDash.some((e) => e.type === 'dash' && e.air)).toBe(true);
   });
 });
