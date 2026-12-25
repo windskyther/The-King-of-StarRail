@@ -22,7 +22,7 @@ export const AGLAEA_DEF: FighterDef = {
   element: 'lightning',
   path: 'remembrance',
   hasPuppet: true,
-  maxHp: 940,
+  maxHp: 1800,
   maxToughness: 95,
   walkSpeedF: toFixed(3.75),
   walkSpeedB: toFixed(3.0),

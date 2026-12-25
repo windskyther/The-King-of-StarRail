@@ -1019,4 +1019,32 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     expect(recovered).toBe(true);
     expect(state.fighters[1].toughness).toBe(state.fighters[1].maxToughness);
   });
+
+  it('uses updated fighter maxHp values and halves defender Ultimate energy gained on unblocked hit', () => {
+    expect(FIREFLY_DEF.maxHp).toBe(2500);
+    expect(DANHENG_DEF.maxHp).toBe(2500);
+    expect(FEIYING_DEF.maxHp).toBe(2000);
+    expect(AGLAEA_DEF.maxHp).toBe(1800);
+
+    const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    state.fighters[0].x = toFixed(440);
+    state.fighters[1].x = toFixed(486);
+    state.fighters[0].energy = 0;
+    state.fighters[1].energy = 0;
+
+    // Firefly light_1 (energyGainOnHit: 7) unblocked hit on Dan Heng.
+    // Expected defender energy = trunc((trunc(7 * 0.7) + 3) / 2) = trunc(7 / 2) = 3.
+    stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    let connected = false;
+    for (let i = 0; i < 12; i++) {
+      stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (state.fighters[0].moveHasConnected) {
+        connected = true;
+        break;
+      }
+    }
+    expect(connected).toBe(true);
+    expect(state.fighters[0].energy).toBe(7);
+    expect(state.fighters[1].energy).toBe(3);
+  });
 });

@@ -21,7 +21,7 @@ export const FEIYING_DEF: FighterDef = {
   element: 'physical',
   path: 'elation',
   hasIaijutsu: true,
-  maxHp: 930,
+  maxHp: 2000,
   maxToughness: 90,
   walkSpeedF: toFixed(3.85),
   walkSpeedB: toFixed(3.1),

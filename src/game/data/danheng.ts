@@ -17,7 +17,7 @@ export const DANHENG_DEF: FighterDef = {
   title: '星穹列车护卫 · 击云',
   element: 'wind',
   path: 'hunt',
-  maxHp: 960,
+  maxHp: 2500,
   maxToughness: 95,
   walkSpeedF: toFixed(3.65),
   walkSpeedB: toFixed(2.95),

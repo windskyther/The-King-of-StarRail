@@ -1852,7 +1852,7 @@ function applyPendingHits(
       attacker.energy = Math.min(MAX_ENERGY, attacker.energy + hit.energyGainOnHit);
       defender.energy = Math.min(
         MAX_ENERGY,
-        defender.energy + Math.trunc(hit.energyGainOnHit * 0.7) + 3,
+        defender.energy + Math.trunc((Math.trunc(hit.energyGainOnHit * 0.7) + 3) / 2),
       );
 
       defender.currentMove = null;

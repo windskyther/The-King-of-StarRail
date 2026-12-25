@@ -18,7 +18,7 @@ export const FIREFLY_DEF: FighterDef = {
   title: '星核猎手 · 萨姆',
   element: 'fire',
   path: 'destruction',
-  maxHp: 1000,
+  maxHp: 2500,
   maxToughness: 100,
   walkSpeedF: toFixed(3.5),
   walkSpeedB: toFixed(2.75),
