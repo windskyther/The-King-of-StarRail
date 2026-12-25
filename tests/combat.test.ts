@@ -865,4 +865,158 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     expect(hpBeforeMarkedHeavy - opp.hp).toBeGreaterThan(86);
     expect(opp.sakuraMarkTimer).toBe(0);
   });
+
+  it('lets the winning fighter finish their current attack before entering the victory pose on KO', () => {
+    const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    state.fighters[0].x = toFixed(440);
+    state.fighters[1].x = toFixed(484);
+    state.fighters[1].hp = 20;
+
+    stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    expect(state.fighters[0].currentMove).toBe('light_1');
+
+    let koDetected = false;
+    for (let i = 0; i < 20; i++) {
+      const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (evs.some((e) => e.type === 'ko')) {
+        koDetected = true;
+        break;
+      }
+    }
+    expect(koDetected).toBe(true);
+    expect(state.phase).toBe('round_over');
+    expect(state.fighters[1].action).toBe('ko');
+    // Winner MUST still be finishing light_1 instead of snapping directly to victory!
+    expect(state.fighters[0].action).toBe('attack');
+    expect(state.fighters[0].currentMove).toBe('light_1');
+
+    // Advance through round_over slow-mo until light_1 finishes naturally -> transitions to victory!
+    let sawVictoryAfterAttack = false;
+    for (let i = 0; i < 160; i++) {
+      stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (state.fighters[0].action === 'victory') {
+        sawVictoryAfterAttack = true;
+        break;
+      }
+    }
+    expect(sawVictoryAfterAttack).toBe(true);
+    expect(state.fighters[0].currentMove).toBeNull();
+  });
+
+  it('scales Firefly Heavy damage from 1x uncharged (112) to 1.5x (168) at 1s and 2x (224) at 2s max charge', () => {
+    const measureHeavyDamage = (holdTicks: number) => {
+      const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+      state.fighters[0].x = toFixed(360);
+      state.fighters[1].x = toFixed(420);
+      const startHp = state.fighters[1].hp;
+
+      // Press HEAVY to start move (tick 1, actionFrame = 0)
+      stepSimulation(state, [InputBits.HEAVY, InputBits.NONE], FIGHTER_ROSTER);
+      // Advance up to holdFrame - 1 (actionFrame = 13) so every tick of holdTicks charges!
+      for (let i = 0; i < 13; i++) {
+        stepSimulation(state, [holdTicks > 0 ? InputBits.HEAVY : InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      }
+      // Hold HEAVY for requested extra charge ticks
+      for (let i = 0; i < holdTicks; i++) {
+        stepSimulation(state, [InputBits.HEAVY, InputBits.NONE], FIGHTER_ROSTER);
+      }
+      // Release and let the strike complete
+      for (let i = 0; i < 40; i++) {
+        stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      }
+      return startHp - state.fighters[1].hp;
+    };
+
+    const dmgUncharged = measureHeavyDamage(0);
+    const dmgHalf = measureHeavyDamage(60);
+    const dmgFull = measureHeavyDamage(120);
+
+    expect(dmgUncharged).toBe(112);
+    expect(dmgHalf).toBe(168);
+    expect(dmgFull).toBe(224);
+  });
+
+  it('gives Firefly Skill strong horizontal knockback launch across the arena', () => {
+    const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    state.fighters[0].x = toFixed(320);
+    state.fighters[1].x = toFixed(376);
+    const startOppX = state.fighters[1].x;
+
+    stepSimulation(state, [InputBits.SKILL, InputBits.NONE], FIGHTER_ROSTER);
+
+    let peakVx = 0;
+    let wentAirborne = false;
+    for (let i = 0; i < 55; i++) {
+      stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (state.fighters[1].vx > peakVx) peakVx = state.fighters[1].vx;
+      if (!state.fighters[1].grounded) wentAirborne = true;
+    }
+
+    expect(wentAirborne).toBe(true);
+    expect(peakVx).toBeGreaterThanOrEqual(toFixed(9.5));
+    expect(state.fighters[1].x - startOppX).toBeGreaterThan(toFixed(120));
+  });
+
+  it('refills toughness straight to full upon recovery from Weakness Break even when attacked while broken', () => {
+    const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    state.fighters[0].x = toFixed(340);
+    state.fighters[1].x = toFixed(388);
+    state.fighters[1].toughness = 18;
+
+    // Break P2's toughness via Skill (guard toughness damage > 18 or direct hit)
+    stepSimulation(state, [InputBits.SKILL, InputBits.NONE], FIGHTER_ROSTER);
+    let broke = false;
+    for (let i = 0; i < 30; i++) {
+      const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (evs.some((e) => e.type === 'weakness_break')) {
+        broke = true;
+        break;
+      }
+    }
+    expect(broke).toBe(true);
+    expect(state.fighters[1].action).toBe('weakness_broken');
+    expect(state.fighters[1].toughness).toBe(0);
+
+    // Move P2 back to P1 melee range (halting launch velocity) and hit P2 while STILL broken!
+    state.fighters[1].x = state.fighters[0].x + toFixed(42);
+    state.fighters[1].y = 0;
+    state.fighters[1].vx = 0;
+    state.fighters[1].vy = 0;
+    state.fighters[1].grounded = true;
+    state.fighters[0].action = 'idle';
+    state.fighters[0].y = 0;
+    state.fighters[0].vx = 0;
+    state.fighters[0].vy = 0;
+    state.fighters[0].grounded = true;
+    state.fighters[0].currentMove = null;
+    state.fighters[0].moveHasConnected = false;
+    state.fighters[0].moveHitMask = 0;
+    state.hitstopFrames = 0;
+
+    stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    let hitWhileBroken = false;
+    for (let i = 0; i < 16; i++) {
+      const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (evs.some((e) => e.type === 'hit' && e.attacker === 0)) {
+        hitWhileBroken = true;
+        // Must remain strictly at 0 (no +1 trickle while stunned!)
+        expect(state.fighters[1].toughness).toBe(0);
+        expect(state.fighters[1].action).toBe('hitstun');
+        break;
+      }
+    }
+    expect(hitWhileBroken).toBe(true);
+
+    // Wait until P2 recovers from stun into idle -> Toughness MUST snap straight to maxToughness!
+    let recovered = false;
+    for (let i = 0; i < 80; i++) {
+      stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (state.fighters[1].action === 'idle') {
+        recovered = true;
+        break;
+      }
+    }
+    expect(recovered).toBe(true);
+    expect(state.fighters[1].toughness).toBe(state.fighters[1].maxToughness);
+  });
 });

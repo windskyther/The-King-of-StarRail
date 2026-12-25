@@ -3,7 +3,7 @@ import { toFixed } from '@engine/math/fixed';
 import type { FighterDef } from '@engine/types/fighter';
 
 /**
- * 绯英 (Feiying) — 巡猎 · 物理 (和风居合落樱剑豪)
+ * 绯英 (Feiying) — 欢愉 · 物理 (和风居合落樱剑豪)
  * Pure 12 FPS Design Document Spec (`chr_design_docs/绯英.md`):
  * - Fighting Style: Iaijutsu Quick-Draw × Foresight Perfect Parry Counter × Delayed Sakura Mark Detonation
  * - 3-hit Light combo: Quick Draw 1 (5f) -> Rising Cut 2 (5f) -> Sheath Finisher 3 (6f)
@@ -19,7 +19,7 @@ export const FEIYING_DEF: FighterDef = {
   englishName: 'FEIYING',
   title: '落樱居合 · 见切剑豪',
   element: 'physical',
-  path: 'hunt',
+  path: 'elation',
   hasIaijutsu: true,
   maxHp: 930,
   maxToughness: 90,

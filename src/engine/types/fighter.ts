@@ -17,7 +17,8 @@ export type PathType =
   | 'nihility'
   | 'preservation'
   | 'abundance'
-  | 'remembrance';
+  | 'remembrance'
+  | 'elation';
 
 export type FighterActionId =
   | 'idle'
@@ -114,6 +115,15 @@ export interface MoveImpulse {
   vy: Fixed;
 }
 
+export interface MoveChargeDef {
+  /** 1-based actionFrame where holding HEAVY pauses progression to charge. */
+  holdFrame: number;
+  /** Maximum charge duration in 60 Hz sim ticks (e.g. 120 = 2.0s). */
+  maxChargeFrames: number;
+  /** Damage percentage at max charge (200 = 2.0x minimum uncharged damage). */
+  maxDamagePct: number;
+}
+
 export interface MoveDef {
   id: MoveId;
   name: string;
@@ -140,6 +150,7 @@ export interface MoveDef {
   cancelWindowStart?: number;
   cancelInto?: MoveId[];
   impulses?: MoveImpulse[];
+  charge?: MoveChargeDef;
   invincibleRange?: [number, number];
   superFlashFrames?: number;
   /** If > 0, activates fighter's Enhanced/Install form (e.g. Firefly Complete Combustion SAM). */

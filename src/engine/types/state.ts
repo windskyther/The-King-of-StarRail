@@ -93,6 +93,8 @@ export interface FighterState {
   lastFrameAdvantage: number;
   /** Consecutive grounded frames HEAVY is held for dual-mode Tap Swap vs Hold Puppet Channel. */
   heavyHoldFrames: number;
+  /** Accumulated charge ticks on chargeable moves (e.g. Firefly Heavy, 0..120). */
+  moveChargeFrames: number;
   /** Optional independent Memosprite Puppet entity (Aglaea's Garmentmaker). */
   puppet: PuppetState | null;
   /** Active Crimson Sakura Mark placed ON this fighter by Feiying (ticks remaining). */
@@ -139,6 +141,7 @@ export interface GameState {
   stageId: string;
   phase: MatchPhase;
   phaseTimer: number;
+  pendingRoundWinner: PlayerIndex | -1;
   roundNumber: number;
   roundTimerFrames: number;
   hitstopFrames: number;

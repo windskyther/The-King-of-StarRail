@@ -9,42 +9,90 @@
     <div id="app">
       <header class="top-bar">
         <div class="brand">
-          <div class="brand-crest">✦</div>
+          <div class="brand-crest" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14">
+              <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z" />
+            </svg>
+          </div>
           <div class="brand-text">
-            <span class="brand-sub">HONKAI: STAR RAIL · 2D PIXEL FIGHTER</span>
+            <span class="brand-sub">HONKAI: STAR RAIL · 2D FIGHTER</span>
             <h1>THE KING OF STARRAIL</h1>
           </div>
         </div>
 
         <div class="toolbar">
-          <button id="btn-select-modal" class="tool-btn gold-outline" title="TAB 打开角色与跃层舞台选择">
-            ✦ 选人 / 舞台 <img class="key-icon key-icon-xs" src="./assets/icons/keys/tab.svg" alt="TAB" draggable="false" />
+          <button id="btn-select-modal" class="tool-btn" title="TAB 打开角色与跃层舞台选择">
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="3" y="3" width="7.5" height="7.5" rx="1" />
+              <rect x="13.5" y="3" width="7.5" height="7.5" rx="1" />
+              <rect x="3" y="13.5" width="7.5" height="7.5" rx="1" />
+              <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1" />
+            </svg>
+            <span>选人 / 舞台</span>
+            <img class="key-icon key-icon-xs" src="./assets/icons/keys/tab.svg" alt="TAB" draggable="false" />
           </button>
           <button id="btn-stage" class="tool-btn" title="快速切换可跳跃平台舞台">
-            舞台: 匹诺康尼
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <polygon points="12 3 22 8.5 12 14 2 8.5 12 3" />
+              <polyline points="2 13.5 12 19 22 13.5" />
+            </svg>
+            <span class="btn-label">舞台: 匹诺康尼</span>
           </button>
           <div class="tool-divider"></div>
-          <button id="btn-mode-2p" class="tool-btn active" title="本地双人对战">2P 对战</button>
-          <button id="btn-mode-cpu" class="tool-btn" title="单人挑战跃层 AI">1P vs CPU</button>
-          <button id="btn-mode-training" class="tool-btn" title="练习模式（自动回血/回能/平台与判定框）">
-            练习模式
-          </button>
-          <button id="btn-online" class="tool-btn gold-outline" title="O 打开配对码 P2P 联机对战">
-            🌐 联机 <img class="key-icon key-icon-xs" src="./assets/icons/keys/o.svg" alt="O" draggable="false" />
+          <div class="tool-segment" role="group" aria-label="对战模式">
+            <button id="btn-mode-2p" class="tool-btn active" title="本地双人对战">2P 对战</button>
+            <button id="btn-mode-cpu" class="tool-btn" title="单人挑战跃层 AI">1P vs CPU</button>
+            <button id="btn-mode-training" class="tool-btn" title="练习模式（自动回血/回能/平台与判定框）">
+              练习模式
+            </button>
+          </div>
+          <button id="btn-online" class="tool-btn" title="O 打开配对码 P2P 联机对战">
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+            </svg>
+            <span class="btn-label">联机</span>
+            <img class="key-icon key-icon-xs" src="./assets/icons/keys/o.svg" alt="O" draggable="false" />
           </button>
           <div class="tool-divider"></div>
           <button id="btn-debug" class="tool-btn" title="F1 切换判定框/平台碰撞线/帧差调试">
-            <img class="key-icon key-icon-xs" src="./assets/icons/keys/f1.svg" alt="F1" draggable="false" /> 调试
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="6" />
+              <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+            </svg>
+            <span>调试</span>
+            <img class="key-icon key-icon-xs" src="./assets/icons/keys/f1.svg" alt="F1" draggable="false" />
           </button>
-          <button id="btn-workbench" class="tool-btn gold-outline" title="F2 打开角色动作关键帧调试工作台">
-            🎬 动作工作台 <img class="key-icon key-icon-xs" src="./assets/icons/keys/f2.svg" alt="F2" draggable="false" />
+          <button id="btn-workbench" class="tool-btn" title="F2 打开角色动作关键帧调试工作台">
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="2.5" y="4.5" width="19" height="15" rx="1.5" />
+              <path d="M7.5 4.5v15M16.5 4.5v15M2.5 12h19" />
+            </svg>
+            <span>工作台</span>
+            <img class="key-icon key-icon-xs" src="./assets/icons/keys/f2.svg" alt="F2" draggable="false" />
           </button>
           <button id="btn-rollback-sim" class="tool-btn" title="模拟 4 帧网络延迟回滚验证">
-            回滚模拟: 关
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M4 12a8 8 0 0 1 13.7-5.6L20 9" />
+              <polyline points="20 4 20 9 15 9" />
+              <path d="M20 12a8 8 0 0 1-13.7 5.6L4 15" />
+            </svg>
+            <span class="btn-label">回滚: 关</span>
           </button>
-          <button id="btn-mute" class="tool-btn" title="M 切换音效">音效: 开</button>
-          <button id="btn-restart" class="tool-btn accent" title="R 重新开始对局">
-            重开 <img class="key-icon key-icon-xs" src="./assets/icons/keys/r.svg" alt="R" draggable="false" />
+          <button id="btn-mute" class="tool-btn" title="M 切换音效">
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9.5 9.5 0 0 1 0 14" />
+            </svg>
+            <span class="btn-label">音效: 开</span>
+          </button>
+          <button id="btn-restart" class="tool-btn tool-pill-primary" title="R 重新开始对局">
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <polyline points="3 3 3 8 8 8" />
+            </svg>
+            <span>重开</span>
+            <img class="key-icon key-icon-xs" src="./assets/icons/keys/r.svg" alt="R" draggable="false" />
           </button>
         </div>
       </header>

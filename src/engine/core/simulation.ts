@@ -460,6 +460,7 @@ function startMove(
   fighter.moveHasHitPuppet = false;
   fighter.movePuppetHitMask = 0;
   fighter.heavyHoldFrames = 0;
+  fighter.moveChargeFrames = 0;
   fighter.comboChainNext = null;
   fighter.comboChainTimer = 0;
 
@@ -598,12 +599,27 @@ function stepFighterTimers(fighter: FighterState, trainingMode: boolean): void {
     }
   }
 
-  if (fighter.toughnessRegenCooldown > 0) {
+  if (fighter.toughness === 0) {
+    // Once a Weakness-Broken fighter has finished all stun/recovery states,
+    // snap Toughness straight back to full instead of trickling +1 at a time!
+    if (
+      fighter.action !== 'weakness_broken' &&
+      fighter.action !== 'hitstun' &&
+      fighter.action !== 'blockstun' &&
+      fighter.action !== 'knockdown' &&
+      fighter.action !== 'wakeup' &&
+      fighter.action !== 'ko'
+    ) {
+      fighter.toughness = fighter.maxToughness;
+      fighter.toughnessRegenCooldown = 0;
+    }
+  } else if (fighter.toughnessRegenCooldown > 0) {
     fighter.toughnessRegenCooldown -= 1;
   } else if (
     fighter.action !== 'weakness_broken' &&
     fighter.action !== 'hitstun' &&
     fighter.action !== 'blockstun' &&
+    fighter.toughness > 0 &&
     fighter.toughness < fighter.maxToughness &&
     fighter.actionFrame % TOUGHNESS_REGEN_INTERVAL === 0
   ) {
@@ -669,6 +685,10 @@ function stepFighterBehavior(
     case 'blockstun': {
       fighter.stunFrames -= 1;
       if (fighter.stunFrames <= 0) {
+        if (fighter.toughness === 0) {
+          fighter.toughness = fighter.maxToughness;
+          fighter.toughnessRegenCooldown = 0;
+        }
         fighter.action = fighter.grounded ? 'idle' : 'airborne';
         fighter.actionFrame = 0;
       }
@@ -704,6 +724,10 @@ function stepFighterBehavior(
     case 'wakeup': {
       fighter.stunFrames -= 1;
       if (fighter.stunFrames <= 0) {
+        if (fighter.toughness === 0) {
+          fighter.toughness = fighter.maxToughness;
+          fighter.toughnessRegenCooldown = 0;
+        }
         fighter.action = 'idle';
         fighter.actionFrame = 0;
       }
@@ -795,6 +819,21 @@ function stepFighterBehavior(
         fighter.actionFrame <= move.invincibleRange[1]
       ) {
         fighter.invincibleFrames = Math.max(fighter.invincibleFrames, 1);
+      }
+
+      // Optional chargeable Heavy (e.g. Firefly Heavy: hold up to 2.0s for up to 2.0x damage).
+      if (
+        move.charge &&
+        fighter.actionFrame === move.charge.holdFrame &&
+        hasInput(input, InputBits.HEAVY) &&
+        fighter.moveChargeFrames < move.charge.maxChargeFrames
+      ) {
+        fighter.moveChargeFrames += 1;
+        fighter.vx = fpMul(fighter.vx, toFixed(0.6));
+        if (fighter.moveChargeFrames < move.charge.maxChargeFrames) {
+          fighter.actionFrame = move.charge.holdFrame - 1;
+          return;
+        }
       }
 
       if (move.impulses) {
@@ -904,6 +943,7 @@ function stepFighterBehavior(
         fighter.moveHitMask = 0;
         fighter.moveHasHitPuppet = false;
         fighter.movePuppetHitMask = 0;
+        fighter.moveChargeFrames = 0;
         fighter.grounded = false;
         fighter.standingPlatformId = null;
         fighter.jumpBufferFrames = 0;
@@ -950,6 +990,7 @@ function stepFighterBehavior(
         fighter.moveHitMask = 0;
         fighter.moveHasHitPuppet = false;
         fighter.movePuppetHitMask = 0;
+        fighter.moveChargeFrames = 0;
         fighter.action = fighter.grounded ? 'idle' : 'airborne';
         fighter.actionFrame = 0;
 
@@ -1370,11 +1411,16 @@ function onFighterLand(
       fighter.moveHitMask = 0;
       fighter.moveHasHitPuppet = false;
       fighter.movePuppetHitMask = 0;
+      fighter.moveChargeFrames = 0;
       fighter.action = 'idle';
       fighter.actionFrame = 0;
       fighter.vx = 0;
     }
   } else if (fighter.action === 'hitstun' && fighter.stunFrames <= 0) {
+    if (fighter.toughness === 0) {
+      fighter.toughness = fighter.maxToughness;
+      fighter.toughnessRegenCooldown = 0;
+    }
     fighter.action = 'idle';
     fighter.actionFrame = 0;
   }
@@ -1815,6 +1861,7 @@ function applyPendingHits(
       defender.moveHasHitPuppet = false;
       defender.movePuppetHitMask = 0;
       defender.heavyHoldFrames = 0;
+      defender.moveChargeFrames = 0;
       defender.vx = pushDir * hit.knockbackX;
       if (hit.knockbackY > 0) {
         defender.vy = hit.knockbackY;
@@ -1827,9 +1874,10 @@ function applyPendingHits(
         defender.actionFrame = 0;
         defender.stunFrames = KNOCKDOWN_FRAMES;
       } else {
+        const wasBroken = defender.action === 'weakness_broken';
         defender.action = 'hitstun';
         defender.actionFrame = 0;
-        defender.stunFrames = hit.hitstun;
+        defender.stunFrames = wasBroken ? Math.max(defender.stunFrames, hit.hitstun) : hit.hitstun;
       }
 
       attacker.lastFrameAdvantage = hit.hitstun - hit.attackerRemainingFrames;
@@ -2037,8 +2085,17 @@ function resolveCombatHits(
           const contact = aabbOverlapCenter(entry.aabb, puppetBox);
           const enhancedPct =
             attacker.enhancedFrames > 0 ? move.enhancedDamageBonusPct ?? 0 : 0;
+          const chargePct =
+            move.charge && attacker.moveChargeFrames > 0
+              ? 100 +
+                Math.trunc(
+                  (attacker.moveChargeFrames * (move.charge.maxDamagePct - 100)) /
+                    move.charge.maxChargeFrames,
+                )
+              : 100;
           const baseDamage = entry.window.damage ?? move.damage;
-          const finalDamage = Math.trunc((baseDamage * (100 + enhancedPct)) / 100);
+          const chargedDamage = Math.trunc((baseDamage * chargePct) / 100);
+          const finalDamage = Math.trunc((chargedDamage * (100 + enhancedPct)) / 100);
           attacker.moveHasHitPuppet = true;
           attacker.movePuppetHitMask |= groupBit;
           applyDamageToPuppet(
@@ -2050,7 +2107,7 @@ function resolveCombatHits(
             contact.y,
             aDef.element,
             move.id === 'heavy' || move.id === 'skill' || move.id === 'ultimate',
-            entry.window.hitstop ?? move.hitstop,
+            (entry.window.hitstop ?? move.hitstop) + (chargePct >= 180 ? 2 : 0),
             Math.trunc(move.energyGainOnHit / 2),
             events,
           );
@@ -2073,9 +2130,21 @@ function resolveCombatHits(
           attacker.enhancedFrames > 0 ? move.enhancedDamageBonusPct ?? 0 : 0;
         const enhancedTough =
           attacker.enhancedFrames > 0 ? move.enhancedToughnessBonus ?? 0 : 0;
+        const chargePct =
+          move.charge && attacker.moveChargeFrames > 0
+            ? 100 +
+              Math.trunc(
+                (attacker.moveChargeFrames * (move.charge.maxDamagePct - 100)) /
+                  move.charge.maxChargeFrames,
+              )
+            : 100;
+        const chargeToughPct = 100 + Math.trunc((chargePct - 100) / 2);
 
         const baseDamage = entry.window.damage ?? move.damage;
-        const finalDamage = Math.trunc((baseDamage * (100 + enhancedPct)) / 100);
+        const chargedDamage = Math.trunc((baseDamage * chargePct) / 100);
+        const finalDamage = Math.trunc((chargedDamage * (100 + enhancedPct)) / 100);
+        const chargedChip = Math.trunc(((entry.window.chipDamage ?? move.chipDamage) * chargePct) / 100);
+        const chargedTough = Math.trunc(((entry.window.toughnessDamage ?? move.toughnessDamage) * chargeToughPct) / 100);
         const priorHitInMove = attacker.moveHasConnected;
         attacker.moveHasConnected = true;
         attacker.moveHitMask |= groupBit;
@@ -2086,14 +2155,14 @@ function resolveCombatHits(
           x: contact.x,
           y: contact.y,
           damage: finalDamage,
-          chipDamage: entry.window.chipDamage ?? move.chipDamage,
-          toughnessDamage: (entry.window.toughnessDamage ?? move.toughnessDamage) + enhancedTough,
+          chipDamage: chargedChip,
+          toughnessDamage: chargedTough + enhancedTough,
           guardToughnessDamage:
             (entry.window.guardToughnessDamage ?? move.guardToughnessDamage) +
             Math.trunc(enhancedTough / 2),
           hitstun: entry.window.hitstun ?? move.hitstun,
           blockstun: entry.window.blockstun ?? move.blockstun,
-          hitstop: entry.window.hitstop ?? move.hitstop,
+          hitstop: (entry.window.hitstop ?? move.hitstop) + (chargePct >= 180 ? 2 : 0),
           knockbackX: entry.window.knockbackX ?? move.knockbackX,
           knockbackY: entry.window.knockbackY ?? move.knockbackY,
           causesKnockdown: Boolean(move.causesKnockdown),
@@ -2315,6 +2384,125 @@ function resolveCombatHits(
   }
 }
 
+function isNeutralGroundedForVictory(f: FighterState): boolean {
+  return (
+    f.grounded &&
+    (f.action === 'idle' ||
+      f.action === 'walk_f' ||
+      f.action === 'walk_b' ||
+      f.action === 'crouch' ||
+      f.action === 'guard')
+  );
+}
+
+function enterVictoryPose(winner: FighterState): void {
+  if (winner.toughness === 0) {
+    winner.toughness = winner.maxToughness;
+    winner.toughnessRegenCooldown = 0;
+  }
+  winner.currentMove = null;
+  winner.moveHasConnected = false;
+  winner.moveHitMask = 0;
+  winner.moveHasHitPuppet = false;
+  winner.movePuppetHitMask = 0;
+  winner.moveChargeFrames = 0;
+  winner.action = 'victory';
+  winner.actionFrame = 0;
+  winner.vx = 0;
+}
+
+function stepRoundOverWinner(winner: FighterState, def: FighterDef): void {
+  if (winner.action === 'victory') {
+    winner.actionFrame += 1;
+    winner.vx = 0;
+    return;
+  }
+
+  winner.actionFrame += 1;
+
+  if (winner.action === 'attack' && winner.currentMove) {
+    const move = def.moves[winner.currentMove];
+    if (!move) {
+      if (winner.grounded) enterVictoryPose(winner);
+      else {
+        winner.currentMove = null;
+        winner.action = 'airborne';
+        winner.actionFrame = 0;
+      }
+      return;
+    }
+    if (move.impulses) {
+      for (const imp of move.impulses) {
+        if (imp.frame === winner.actionFrame) {
+          winner.vx = imp.vx * winner.facing;
+          if (imp.vy !== 0) {
+            winner.vy = imp.vy;
+            if (imp.vy > 0) {
+              winner.grounded = false;
+              winner.standingPlatformId = null;
+            }
+          }
+        }
+      }
+    }
+    if (winner.actionFrame >= move.totalFrames) {
+      winner.currentMove = null;
+      winner.moveHasConnected = false;
+      winner.moveHitMask = 0;
+      winner.moveHasHitPuppet = false;
+      winner.movePuppetHitMask = 0;
+      winner.moveChargeFrames = 0;
+      if (winner.grounded) enterVictoryPose(winner);
+      else {
+        winner.action = 'airborne';
+        winner.actionFrame = 0;
+      }
+    }
+    return;
+  }
+
+  if (winner.action === 'dash_f' || winner.action === 'dash_b') {
+    const maxDur = !winner.grounded ? AIR_DASH_DURATION : def.dashDuration;
+    if (winner.actionFrame >= maxDur) {
+      if (winner.grounded) enterVictoryPose(winner);
+      else {
+        winner.action = 'airborne';
+        winner.actionFrame = 0;
+      }
+    }
+    return;
+  }
+
+  if (winner.action === 'turn') {
+    if (winner.actionFrame >= TURN_DURATION_FRAMES) {
+      if (winner.grounded) enterVictoryPose(winner);
+      else {
+        winner.action = 'airborne';
+        winner.actionFrame = 0;
+      }
+    }
+    return;
+  }
+
+  if (
+    winner.action === 'hitstun' ||
+    winner.action === 'blockstun' ||
+    winner.action === 'knockdown' ||
+    winner.action === 'wakeup' ||
+    winner.action === 'weakness_broken'
+  ) {
+    winner.stunFrames -= 1;
+    if (winner.stunFrames <= 0 && winner.grounded) {
+      enterVictoryPose(winner);
+    }
+    return;
+  }
+
+  if (winner.grounded) {
+    enterVictoryPose(winner);
+  }
+}
+
 function finishRound(
   state: GameState,
   roundWinner: PlayerIndex | -1,
@@ -2323,21 +2511,31 @@ function finishRound(
   const f0 = state.fighters[0];
   const f1 = state.fighters[1];
 
+  state.pendingRoundWinner = roundWinner;
+
   if (roundWinner === 0) {
     f0.roundsWon += 1;
-    f0.action = 'victory';
-    f0.actionFrame = 0;
-    f0.vx = 0;
+    if (isNeutralGroundedForVictory(f0)) {
+      enterVictoryPose(f0);
+    }
+    f1.currentMove = null;
+    f1.moveChargeFrames = 0;
     f1.action = 'ko';
     f1.actionFrame = 0;
   } else if (roundWinner === 1) {
     f1.roundsWon += 1;
-    f1.action = 'victory';
-    f1.actionFrame = 0;
-    f1.vx = 0;
+    if (isNeutralGroundedForVictory(f1)) {
+      enterVictoryPose(f1);
+    }
+    f0.currentMove = null;
+    f0.moveChargeFrames = 0;
     f0.action = 'ko';
     f0.actionFrame = 0;
   } else {
+    f0.currentMove = null;
+    f0.moveChargeFrames = 0;
+    f1.currentMove = null;
+    f1.moveChargeFrames = 0;
     f0.action = 'ko';
     f1.action = 'ko';
     f0.actionFrame = 0;
@@ -2425,10 +2623,24 @@ export function stepSimulation(
     }
 
     if (shouldStepSlow) {
-      f0.actionFrame += 1;
-      f1.actionFrame += 1;
+      if (state.pendingRoundWinner === 0) {
+        stepRoundOverWinner(f0, def0);
+        f1.actionFrame += 1;
+      } else if (state.pendingRoundWinner === 1) {
+        f0.actionFrame += 1;
+        stepRoundOverWinner(f1, def1);
+      } else {
+        f0.actionFrame += 1;
+        f1.actionFrame += 1;
+      }
       stepFighterPhysics(f0, def0, stage, events);
       stepFighterPhysics(f1, def1, stage, events);
+      // Avoid even a 1-frame idle flicker after landing out of an airborne finishing blow.
+      if (state.pendingRoundWinner === 0 && f0.grounded && f0.action === 'idle') {
+        enterVictoryPose(f0);
+      } else if (state.pendingRoundWinner === 1 && f1.grounded && f1.action === 'idle') {
+        enterVictoryPose(f1);
+      }
       resolvePushboxes(f0, def0, f1, def1, stage);
       if (f0.grounded && f0.standingPlatformId === null) f0.y = getStageGroundY(stage, f0.x);
       if (f1.grounded && f1.standingPlatformId === null) f1.y = getStageGroundY(stage, f1.x);
@@ -2436,9 +2648,11 @@ export function stepSimulation(
 
     if (state.phaseTimer <= 0) {
       if (f0.roundsWon >= ROUNDS_TO_WIN) {
+        if (f0.action !== 'victory') enterVictoryPose(f0);
         state.phase = 'match_over';
         state.winner = 0;
       } else if (f1.roundsWon >= ROUNDS_TO_WIN) {
+        if (f1.action !== 'victory') enterVictoryPose(f1);
         state.phase = 'match_over';
         state.winner = 1;
       } else {

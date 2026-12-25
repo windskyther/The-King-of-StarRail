@@ -110,6 +110,7 @@ export function createFighterState(
     roundsWon,
     lastFrameAdvantage: 0,
     heavyHoldFrames: 0,
+    moveChargeFrames: 0,
     puppet: def.hasPuppet ? createInitialPuppet(spawnX, facing) : null,
     sakuraMarkTimer: 0,
     sakuraMarkOwner: -1,
@@ -133,6 +134,7 @@ export function createInitialGameState(
     stageId: options.stageId ?? 'penacony',
     phase: skipIntro ? 'fighting' : 'intro',
     phaseTimer: skipIntro ? 0 : ROUND_INTRO_FRAMES,
+    pendingRoundWinner: -1,
     roundNumber: 1,
     roundTimerFrames: ROUND_DURATION_FRAMES,
     hitstopFrames: 0,
@@ -165,6 +167,7 @@ export function resetRoundState(
   state.roundNumber += 1;
   state.phase = 'intro';
   state.phaseTimer = ROUND_INTRO_FRAMES;
+  state.pendingRoundWinner = -1;
   state.roundTimerFrames = ROUND_DURATION_FRAMES;
   state.hitstopFrames = 0;
   state.koSlowMoFrames = 0;
@@ -251,6 +254,7 @@ function cloneFighter(f: FighterState): FighterState {
     roundsWon: f.roundsWon,
     lastFrameAdvantage: f.lastFrameAdvantage,
     heavyHoldFrames: f.heavyHoldFrames,
+    moveChargeFrames: f.moveChargeFrames,
     puppet: clonePuppet(f.puppet),
     sakuraMarkTimer: f.sakuraMarkTimer,
     sakuraMarkOwner: f.sakuraMarkOwner,
@@ -297,6 +301,7 @@ export function cloneGameState(state: GameState): GameState {
     stageId: state.stageId,
     phase: state.phase,
     phaseTimer: state.phaseTimer,
+    pendingRoundWinner: state.pendingRoundWinner,
     roundNumber: state.roundNumber,
     roundTimerFrames: state.roundTimerFrames,
     hitstopFrames: state.hitstopFrames,
@@ -348,6 +353,7 @@ export function hashGameState(state: GameState): number {
   h = fnvMixStr(h, state.stageId);
   h = fnvMixStr(h, state.phase);
   h = fnvMixInt(h, state.phaseTimer);
+  h = fnvMixInt(h, state.pendingRoundWinner);
   h = fnvMixInt(h, state.roundNumber);
   h = fnvMixInt(h, state.roundTimerFrames);
   h = fnvMixInt(h, state.hitstopFrames);
@@ -396,6 +402,7 @@ export function hashGameState(state: GameState): number {
     h = fnvMixStr(h, f.comboChainNext ?? '');
     h = fnvMixInt(h, f.comboChainTimer);
     h = fnvMixInt(h, f.heavyHoldFrames);
+    h = fnvMixInt(h, f.moveChargeFrames);
     h = fnvMixInt(h, f.sakuraMarkTimer);
     h = fnvMixInt(h, f.sakuraMarkOwner);
     h = fnvMixInt(h, f.sakuraMarkAutoDetonate ? 1 : 0);

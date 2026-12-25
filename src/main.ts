@@ -111,10 +111,18 @@ function bootstrap(): void {
     },
   });
 
+  const setBtnLabel = (btn: HTMLButtonElement, text: string) => {
+    const label = btn.querySelector<HTMLElement>('.btn-label');
+    if (label) label.textContent = text;
+    else btn.textContent = text;
+  };
+
+  const ONLINE_ICO = `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>`;
+
   const updateToolbarState = () => {
     const mode = session.getMode();
     const stageDef = getStageDef(session.getStageId());
-    btnStage.textContent = `舞台: ${stageDef.name.split(' · ')[0]}`;
+    setBtnLabel(btnStage, `舞台: ${stageDef.name.split(' · ')[0]}`);
     btnMode2p.classList.toggle('active', mode === '2p');
     btnModeCpu.classList.toggle('active', mode === 'cpu');
     btnModeTraining.classList.toggle('active', mode === 'training');
@@ -122,17 +130,17 @@ function bootstrap(): void {
     const rtt = onlineModal.getRttMs();
     btnOnline.classList.toggle('active', onlineModal.isOpen() || onlineConnected);
     btnOnline.innerHTML = onlineConnected
-      ? `🌐 已联机${rtt !== null ? ` (${rtt}ms)` : ''}`
-      : `🌐 联机 ${keyIconHtml('o', 'O', 'xs')}`;
+      ? `${ONLINE_ICO}<span class="btn-label">已联机${rtt !== null ? ` (${rtt}ms)` : ''}</span>`
+      : `${ONLINE_ICO}<span class="btn-label">联机</span>${keyIconHtml('o', 'O', 'xs')}`;
     btnDebug.classList.toggle('active', renderer.showDebug);
     btnWorkbench.classList.toggle('active', workbench.isOpen());
     btnSelectModal.classList.toggle('active', versusSelect.isOpen());
 
     const simFrames = session.getRollbackSimLatency();
     btnRollbackSim.classList.toggle('active', simFrames > 0);
-    btnRollbackSim.textContent = simFrames > 0 ? `回滚模拟: ${simFrames}f` : '回滚模拟: 关';
+    setBtnLabel(btnRollbackSim, simFrames > 0 ? `回滚: ${simFrames}f` : '回滚: 关');
 
-    btnMute.textContent = audio.isMuted() ? '音效: 关' : '音效: 开';
+    setBtnLabel(btnMute, audio.isMuted() ? '音效: 关' : '音效: 开');
     btnMute.classList.toggle('active', !audio.isMuted());
   };
 

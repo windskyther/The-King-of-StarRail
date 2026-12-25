@@ -680,12 +680,23 @@ export class CanvasRenderer {
     inHitstop: boolean,
   ): void {
     const clipKey = this.resolveClipKey(fighter);
+    const heavyChargeDef =
+      fighter.action === 'attack' && fighter.currentMove === 'heavy'
+        ? def.moves.heavy?.charge
+        : undefined;
+    const isChargingHeavy =
+      Boolean(heavyChargeDef) &&
+      fighter.moveChargeFrames > 0 &&
+      fighter.actionFrame < heavyChargeDef!.holdFrame;
     // For Aglaea's stationary Puppet-Master Channeling (`puppet_hold`), play F1-F2 (ticks 0..9)
     // once to raise hands, then loop F3-F6 (ticks 10..29) seamlessly forever while Heavy is held!
+    // For Firefly's chargeable Heavy, cleanly alternate F2 (tick 5) and F3 (tick 10) at 12 FPS.
     const effectiveFrame =
       clipKey === 'puppet_hold' && fighter.actionFrame >= 10
         ? 10 + ((fighter.actionFrame - 10) % 20)
-        : fighter.actionFrame;
+        : isChargingHeavy
+          ? 5 + (Math.floor((fighter.moveChargeFrames - 1) / 5) % 2) * 5
+          : fighter.actionFrame;
     const sprite = this.sprites.resolveFrame(
       fighter.fighterId,
       clipKey,

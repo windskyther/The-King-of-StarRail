@@ -56,35 +56,32 @@ const PATH_LABEL: Record<PathType, string> = {
   preservation: '存护',
   abundance: '丰饶',
   remembrance: '记忆',
+  elation: '欢愉',
 };
 
 const FIGHTER_STYLE_META: Record<
   string,
-  { tag: string; atk: number; spd: number; tech: number; specialTip: string }
+  { atk: number; spd: number; tech: number; specialTip: string }
 > = {
   firefly: {
-    tag: '双剑燃爆 · 机甲红翼',
     atk: 92,
     spd: 82,
     tech: 74,
     specialTip: '终结技展开赤红机甲光翼，强化战技发射青芯赤焰剑气波',
   },
   danheng: {
-    tag: '云骑枪术 · 疾雨连刺',
     atk: 80,
     spd: 90,
     tech: 84,
     specialTip: '中距离长枪牵制，疾雨多段穿刺衔接翡翠风刃与龙影光柱',
   },
   aglaea: {
-    tag: '提线人偶 · 金丝换位',
     atk: 78,
     spd: 88,
     tech: 96,
     specialTip: '3点唤灵衣匠(500血霸体)，长按重击操偶、点按无敌换位穿刺',
   },
   feiying: {
-    tag: '落樱居合 · 粉狐见切',
     atk: 88,
     spd: 94,
     tech: 95,
@@ -167,6 +164,12 @@ export class VersusSelectOverlay {
         label: '随机',
         sub: 'RANDOM',
       },
+      {
+        kind: 'soon',
+        id: 'soon_1',
+        label: '敬请期待',
+        sub: 'LOCKED',
+      },
     ];
 
     this.stageSlots = [
@@ -186,7 +189,7 @@ export class VersusSelectOverlay {
         kind: 'random' as const,
         id: 'random_stage',
         name: '随机舞台 · RANDOM',
-        subtitle: '进入战斗时随机抽取一个 3× 全景立体竞技舞台',
+        subtitle: '进入战斗时随机抽取一个竞技舞台',
         englishName: 'RANDOM STAGE',
         accentColor: '#facc15',
       },
@@ -517,16 +520,27 @@ export class VersusSelectOverlay {
     const floorY = Math.round(h * 0.86);
     const centerX = Math.round(w * 0.5);
 
-    // Pedestal neon glow ellipse beneath fighter's boots
+    // Pedestal neon glow ellipse + crisp HSR concentric 1px tech rings beneath fighter's boots
     ctx.save();
-    const glow = ctx.createRadialGradient(centerX, floorY, 4, centerX, floorY, 54);
-    glow.addColorStop(0, `${fighter.palette.uiColor}66`);
-    glow.addColorStop(0.65, `${fighter.palette.uiColor}1f`);
+    const glow = ctx.createRadialGradient(centerX, floorY, 4, centerX, floorY, 58);
+    glow.addColorStop(0, `${fighter.palette.uiColor}52`);
+    glow.addColorStop(0.6, `${fighter.palette.uiColor}1a`);
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.ellipse(centerX, floorY + 2, 54, 12, 0, 0, Math.PI * 2);
+    ctx.ellipse(centerX, floorY + 2, 58, 13, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    ctx.strokeStyle = 'rgba(230, 202, 143, 0.58)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(centerX, floorY + 2, 46, 9, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(centerX, floorY + 2, 32, 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
 
     // If Aglaea is previewed, also subtly show Garmentmaker hovering beside her!
@@ -598,21 +612,20 @@ export class VersusSelectOverlay {
     const elem = ELEMENT_LABEL[f.element];
     const pathName = PATH_LABEL[f.path];
     const meta = FIGHTER_STYLE_META[f.id] ?? {
-      tag: f.title,
       atk: 84,
       spd: 84,
       tech: 84,
       specialTip: f.ultimateTitle,
     };
-    const roleTag = isP1 ? '1P' : this.mode === '2p' ? '2P' : 'CPU';
+    const roleTag = isP1 ? 'P1 SELECT' : this.mode === '2p' ? 'P2 SELECT' : 'CPU SELECT';
 
     return `
       <section class="kof-showcase ${isP1 ? 'p1' : 'p2'} ${locked ? 'is-locked' : ''}" style="--fighter-accent: ${f.palette.uiColor}">
         <div class="kof-watermark" style="background-image: url('./assets/portraits/${f.id}.png')"></div>
         <div class="kof-showcase-top">
           <span class="kof-player-pill ${isP1 ? 'p1' : 'p2'}">${roleTag}</span>
-          <span class="kof-elem-pill" style="border-color: ${elem.color}; color: ${elem.color}">
-            ${elem.text} · ${pathName}
+          <span class="kof-elem-pill" style="--elem-color: ${elem.color}">
+            <i class="kof-elem-dot"></i>${elem.text} · ${pathName}
           </span>
           ${
             locked
@@ -623,7 +636,7 @@ export class VersusSelectOverlay {
 
         <div class="kof-sprite-stage">
           <canvas class="kof-sprite-canvas" id="kof-canvas-${side}" width="220" height="190"></canvas>
-          ${locked ? `<div class="kof-ready-stamp"><span>READY!</span><small>已锁定</small></div>` : ''}
+          ${locked ? `<div class="kof-ready-stamp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" width="12" height="12"><polyline points="20 6 9 17 4 12" /></svg><span>READY · 已锁定</span></div>` : ''}
         </div>
 
         <div class="kof-fighter-info">
@@ -631,11 +644,10 @@ export class VersusSelectOverlay {
             <strong class="kof-name">${isRandomHover ? '??? 随机角色' : f.name}</strong>
             <span class="kof-en">${isRandomHover ? 'RANDOM' : f.englishName}</span>
           </div>
-          <div class="kof-style-tag">${isRandomHover ? '点击或按确认随机抽选参战角色' : meta.tag}</div>
           <div class="kof-stats">
-            <div class="kof-stat"><span>爆发</span><i><b style="width:${meta.atk}%"></b></i></div>
-            <div class="kof-stat"><span>机动</span><i><b style="width:${meta.spd}%"></b></i></div>
-            <div class="kof-stat"><span>技巧</span><i><b style="width:${meta.tech}%"></b></i></div>
+            <div class="kof-stat"><span>爆发</span><i><b style="width:${meta.atk}%"></b></i><em>${meta.atk}</em></div>
+            <div class="kof-stat"><span>机动</span><i><b style="width:${meta.spd}%"></b></i><em>${meta.spd}</em></div>
+            <div class="kof-stat"><span>技巧</span><i><b style="width:${meta.tech}%"></b></i><em>${meta.tech}</em></div>
           </div>
           <div class="kof-tip">${meta.specialTip}</div>
           ${
@@ -716,21 +728,40 @@ export class VersusSelectOverlay {
           </div>
 
           <div class="kof-slot-indicator">
-            当前鼠标选择：
-            <button class="kof-slot-tab ${activeMouseSlot === 0 ? 'active p1' : ''}" data-focus-slot="0">1P 角色</button>
-            <button class="kof-slot-tab ${activeMouseSlot === 1 ? 'active p2' : ''}" data-focus-slot="1">${p2Tag} 角色</button>
+            <button class="kof-slot-tab ${activeMouseSlot === 0 ? 'active p1' : ''}" data-focus-slot="0">1P 选择</button>
+            <button class="kof-slot-tab ${activeMouseSlot === 1 ? 'active p2' : ''}" data-focus-slot="1">${p2Tag} 选择</button>
           </div>
 
           <div class="kof-roster-grid">${gridTiles}</div>
-
-          <div class="kof-center-actions">
-            <button class="kof-btn-next" id="kof-go-stage">
-              下一步 · 选择舞台 ➔
-            </button>
-          </div>
         </section>
 
         ${this.renderFighterShowcase(1)}
+      </div>
+
+      <div class="kof-action-bar">
+        <button class="kof-capsule-btn" id="kof-random-pick" title="为当前未锁定玩家随机抽选角色">
+          <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <polyline points="16 3 21 3 21 8" />
+            <line x1="4" y1="20" x2="21" y2="3" />
+            <polyline points="21 16 21 21 16 21" />
+            <line x1="15" y1="15" x2="21" y2="21" />
+            <line x1="4" y1="4" x2="9" y2="9" />
+          </svg>
+          <span>随机</span>
+        </button>
+        <button class="kof-capsule-primary" id="kof-go-stage">
+          <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+          <span>确定 · 下一步</span>
+        </button>
+        <button class="kof-capsule-btn" id="kof-cancel-select">
+          <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <line x1="19" y1="12" x2="5" y2="12" />
+            <polyline points="12 19 5 12 12 5" />
+          </svg>
+          <span>返回</span>
+        </button>
       </div>
 
       <footer class="kof-footer-hints">
@@ -803,33 +834,17 @@ export class VersusSelectOverlay {
         ? `
           <div class="kof-stage-random-preview">
             <div class="kof-stage-random-q">?</div>
-            <strong>RANDOM ARENA · 随机 3× 立体竞技舞台</strong>
-            <span>进入战斗时将在全部 3× 全景立体地形舞台中随机抽取</span>
+            <strong>RANDOM ARENA · 随机舞台</strong>
+            <span>进入战斗时将在全部舞台中随机抽取</span>
           </div>
         `
         : `
           <img class="kof-stage-hero-img" src="${curStage.backgroundUrl}" alt="${curStage.name}" />
           <div class="kof-stage-hero-scrim"></div>
-          <div class="kof-stage-plat-badges">
-            ${
-              curStage.stageDef?.renderMode === 'illustrated'
-                ? `
-                  <span>✦ BVN 无缝手绘全景舞台</span>
-                  <span>${curStage.id === 'herta' ? '连廊甲板 / 二层回廊 / 硬光能量桥自然落脚' : '建筑屋檐 / 阳台 / 车顶 / 天桥自然落脚'}</span>
-                  <span>↓+格挡 / ↓↓ 下穿</span>
-                `
-                : `
-                  <span>✦ 3× 超大地图 (${curStage.stageDef ? Math.round(fromFixed(curStage.stageDef.width)) : 2160}px)</span>
-                  <span>${curStage.platformCount ?? 8} 建筑地形 · ${curStage.bouncePadCount ?? 2} 跃迁点</span>
-                  <span>阶梯通行 / ↓+格挡下穿</span>
-                `
-            }
-          </div>
           ${curStage.stageDef && curStage.stageDef.renderMode !== 'illustrated' ? this.renderTerrainBlueprintSvg(curStage.stageDef) : ''}
           <div class="kof-stage-hero-meta">
             <small>${curStage.englishName}</small>
             <strong>${curStage.name}</strong>
-            <span>${curStage.subtitle}</span>
           </div>
         `;
 
@@ -845,7 +860,6 @@ export class VersusSelectOverlay {
             }
             <div class="kof-stage-card-label">
               <strong>${s.name.split(' · ')[0]}</strong>
-              <span>${s.kind === 'random' ? 'RANDOM' : s.stageDef?.renderMode === 'illustrated' ? `BVN 全景 · ${s.platformCount ?? 5} 落脚点` : `3× · ${s.platformCount ?? 8} 地形`}</span>
             </div>
           </button>
         `;
@@ -873,8 +887,22 @@ export class VersusSelectOverlay {
         <div class="kof-stage-strip">${strip}</div>
 
         <div class="kof-stage-actions">
-          <button class="kof-btn-back" id="kof-back-char">← 返回重选角色 ${keyIconHtml('k', 'K', 'xs')}</button>
-          <button class="kof-btn-fight" id="kof-confirm-fight">⚔ 开始对决 · FIGHT! ${keyIconHtml('j', 'J', 'xs')} / ${keyIconHtml('enter', 'Enter', 'xs')}</button>
+          <button class="kof-capsule-btn" id="kof-back-char">
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <line x1="19" y1="12" x2="5" y2="12" />
+              <polyline points="12 19 5 12 12 5" />
+            </svg>
+            <span>返回重选</span>
+            ${keyIconHtml('k', 'K', 'xs')}
+          </button>
+          <button class="kof-capsule-primary" id="kof-confirm-fight">
+            <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+            <span>开始对决 · CONFIRM</span>
+            ${keyIconHtml('j', 'J', 'xs')}
+            ${keyIconHtml('enter', 'Enter', 'xs')}
+          </button>
         </div>
       </div>
 
@@ -893,25 +921,30 @@ export class VersusSelectOverlay {
         <div class="kof-shell">
           <header class="kof-header">
             <div class="kof-header-left">
-              <span class="kof-header-kicker">THE KING OF STARRAIL</span>
+              <span class="kof-header-kicker">THE KING OF STARRAIL · SYSTEM</span>
               <h2 class="kof-header-title">
-                ${this.phase === 'character' ? 'CHARACTER SELECT // 角色选择' : 'STAGE SELECT // 跃层舞台选择'}
+                <span class="kof-bracket">[</span>
+                ${this.phase === 'character' ? 'CHARACTER SELECT / 角色选择' : 'STAGE SELECT / 舞台选择'}
+                <span class="kof-bracket">]</span>
               </h2>
             </div>
 
             <div class="kof-steps">
               <button class="kof-step ${this.phase === 'character' ? 'active' : 'done'}" data-phase="character">
-                ① 角色选择
+                ${this.phase === 'stage' ? '✓ ' : '01 '}角色选择
               </button>
-              <span class="kof-step-arrow">▸</span>
+              <span class="kof-step-line"></span>
               <button class="kof-step ${this.phase === 'stage' ? 'active' : ''}" data-phase="stage">
-                ② 舞台选择
+                02 舞台选择
               </button>
             </div>
 
             <div class="kof-header-right">
               <span class="kof-mode-badge">${MODE_BADGE[this.mode]}</span>
-              <button class="kof-close-btn" id="btn-close-select">✕ 取消 (ESC)</button>
+              <button class="kof-close-btn" id="btn-close-select">
+                <span>返回</span>
+                ${keyIconHtml('escape', 'ESC', 'xs')}
+              </button>
             </div>
           </header>
 
@@ -1016,6 +1049,28 @@ export class VersusSelectOverlay {
           this.lockPlayer(1);
         }
       });
+    });
+
+    this.root.querySelector('#kof-random-pick')?.addEventListener('click', () => {
+      const targetSlot: 0 | 1 = !this.p1Locked ? 0 : !this.p2Locked ? 1 : 0;
+      const randFighter = FIGHTER_LIST[Math.floor(Math.random() * FIGHTER_LIST.length)]!;
+      const resolvedIdx = this.rosterSlots.findIndex((s) => s.id === randFighter.id);
+      if (targetSlot === 0) {
+        this.p1Locked = false;
+        this.p1FighterId = randFighter.id;
+        if (resolvedIdx >= 0) this.p1Cursor = resolvedIdx;
+      } else {
+        this.p2Locked = false;
+        this.p2FighterId = randFighter.id;
+        if (resolvedIdx >= 0) this.p2Cursor = resolvedIdx;
+      }
+      this.audio.playUiMove();
+      this.render();
+    });
+
+    this.root.querySelector('#kof-cancel-select')?.addEventListener('click', () => {
+      this.audio.playUiCancel();
+      this.close();
     });
 
     this.root.querySelector('#kof-go-stage')?.addEventListener('click', () => {
