@@ -7,3 +7,4 @@ Thumbs.db
 coverage/
 __pycache__/
 *.pyc
+.wrangler/

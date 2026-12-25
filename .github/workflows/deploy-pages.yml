@@ -35,6 +35,8 @@ jobs:
         run: npm run typecheck && npm test
 
       - name: Build production bundle
+        env:
+          VITE_ONLINE_SERVER_URL: ${{ vars.VITE_ONLINE_SERVER_URL }}
         run: npm run build
 
       - name: Add .nojekyll

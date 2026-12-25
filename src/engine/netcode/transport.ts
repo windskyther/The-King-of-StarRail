@@ -107,3 +107,40 @@ export class WebRTCDataChannelTransport implements INetTransport {
     this.channel.close();
   }
 }
+
+/**
+ * Callback-driven INetTransport adapter for WebSocket Relay fallback
+ * when direct WebRTC P2P is blocked by symmetric NAT or strict firewalls.
+ */
+export class CallbackRelayTransport implements INetTransport {
+  private readonly inbox: NetPacket[] = [];
+  private closed = false;
+
+  constructor(
+    private readonly onSend: (packet: NetPacket) => void,
+    private readonly onClose?: () => void,
+  ) {}
+
+  /** Enqueue a packet received from the signaling/relay WebSocket. */
+  receive(packet: NetPacket): void {
+    if (this.closed) return;
+    this.inbox.push(packet);
+  }
+
+  send(packet: NetPacket): void {
+    if (this.closed) return;
+    this.onSend(packet);
+  }
+
+  poll(): NetPacket[] {
+    if (this.inbox.length === 0) return [];
+    return this.inbox.splice(0, this.inbox.length);
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.inbox.length = 0;
+    this.onClose?.();
+  }
+}

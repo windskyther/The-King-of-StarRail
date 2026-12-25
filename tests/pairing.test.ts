@@ -9,7 +9,11 @@ import {
   normalizeRoomCode,
   type PairingPayload,
 } from '../src/engine/netcode/pairingCode';
-import { MockLatencyTransportPair } from '../src/engine/netcode/transport';
+import {
+  CallbackRelayTransport,
+  MockLatencyTransportPair,
+} from '../src/engine/netcode/transport';
+import { normalizeSignalingServerUrl } from '../src/game/net/onlinePeer';
 import { InputBits } from '../src/engine/types/input';
 import type { INetTransport, NetPacket } from '../src/engine/types/netcode';
 import { GameSession } from '../src/game/session/gameSession';
@@ -292,6 +296,98 @@ describe('GameSession online pairing mode', () => {
 
     expect(host.getRollbackStats().desyncDetected).toBe(false);
     expect(guest.getRollbackStats().desyncDetected).toBe(false);
+    expect(host.getRollbackStats().localChecksum).toBe(guest.getRollbackStats().localChecksum);
+  });
+
+  it('normalizes signaling server URLs cleanly across protocols and rejects invalid inputs', () => {
+    expect(normalizeSignalingServerUrl('https://ksr-signaling.example.workers.dev/')).toEqual({
+      httpBase: 'https://ksr-signaling.example.workers.dev',
+      wsBase: 'wss://ksr-signaling.example.workers.dev',
+    });
+    expect(normalizeSignalingServerUrl('wss://ksr-signaling.example.workers.dev/ws')).toEqual({
+      httpBase: 'https://ksr-signaling.example.workers.dev',
+      wsBase: 'wss://ksr-signaling.example.workers.dev',
+    });
+    expect(normalizeSignalingServerUrl('ksr-signaling.example.workers.dev')).toEqual({
+      httpBase: 'https://ksr-signaling.example.workers.dev',
+      wsBase: 'wss://ksr-signaling.example.workers.dev',
+    });
+    expect(normalizeSignalingServerUrl('http://localhost:8787/health')).toEqual({
+      httpBase: 'http://localhost:8787',
+      wsBase: 'ws://localhost:8787',
+    });
+    expect(normalizeSignalingServerUrl('localhost:8787')).toEqual({
+      httpBase: 'http://localhost:8787',
+      wsBase: 'ws://localhost:8787',
+    });
+    expect(normalizeSignalingServerUrl('')).toBeNull();
+    expect(normalizeSignalingServerUrl('ftp://example.com')).toBeNull();
+  });
+
+  it('stays deterministic over CallbackRelayTransport fallback with simulated relay latency', () => {
+    const queueToHost: Array<{ deliverAt: number; packet: NetPacket }> = [];
+    const queueToGuest: Array<{ deliverAt: number; packet: NetPacket }> = [];
+    let tick = 0;
+    const relayDelay = 2;
+
+    const hostTransport = new CallbackRelayTransport((packet) => {
+      queueToGuest.push({ deliverAt: tick + relayDelay, packet: structuredClone(packet) });
+    });
+    const guestTransport = new CallbackRelayTransport((packet) => {
+      queueToHost.push({ deliverAt: tick + relayDelay, packet: structuredClone(packet) });
+    });
+
+    const flush = () => {
+      while (queueToHost.length > 0 && queueToHost[0]!.deliverAt <= tick) {
+        hostTransport.receive(queueToHost.shift()!.packet);
+      }
+      while (queueToGuest.length > 0 && queueToGuest[0]!.deliverAt <= tick) {
+        guestTransport.receive(queueToGuest.shift()!.packet);
+      }
+    };
+
+    const host = new GameSession({ p1Id: 'firefly', p2Id: 'danheng', mode: '2p' });
+    const guest = new GameSession({ p1Id: 'firefly', p2Id: 'danheng', mode: '2p' });
+    const seed = 0x44556677;
+
+    host.startOnlineMatch({
+      localPlayer: 0,
+      p1Id: 'firefly',
+      p2Id: 'danheng',
+      stageId: 'penacony',
+      seed,
+      transport: hostTransport,
+      inputDelay: 2,
+    });
+    guest.startOnlineMatch({
+      localPlayer: 1,
+      p1Id: 'firefly',
+      p2Id: 'danheng',
+      stageId: 'penacony',
+      seed,
+      transport: guestTransport,
+      inputDelay: 2,
+    });
+
+    for (let f = 0; f < 100; f++) {
+      tick += 1;
+      flush();
+      const p1 = f < 30 ? InputBits.RIGHT : f === 40 ? InputBits.SKILL : InputBits.NONE;
+      const p2 = f < 30 ? InputBits.LEFT : f === 45 ? InputBits.HEAVY : InputBits.NONE;
+      host.update(FIXED_DT_MS, () => p1, () => 0);
+      guest.update(FIXED_DT_MS, () => 0, () => p2);
+    }
+
+    for (let f = 0; f < 10; f++) {
+      tick += 1;
+      flush();
+      host.update(FIXED_DT_MS, () => 0, () => 0);
+      guest.update(FIXED_DT_MS, () => 0, () => 0);
+    }
+
+    expect(host.getRollbackStats().desyncDetected).toBe(false);
+    expect(guest.getRollbackStats().desyncDetected).toBe(false);
+    expect(host.getState().frame).toBe(guest.getState().frame);
     expect(host.getRollbackStats().localChecksum).toBe(guest.getRollbackStats().localChecksum);
   });
 });

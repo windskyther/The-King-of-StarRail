@@ -128,9 +128,10 @@ function bootstrap(): void {
     btnModeTraining.classList.toggle('active', mode === 'training');
     const onlineConnected = onlineModal.isConnected();
     const rtt = onlineModal.getRttMs();
+    const modeTag = onlineModal.getTransportMode() === 'relay' ? '中继' : 'P2P';
     btnOnline.classList.toggle('active', onlineModal.isOpen() || onlineConnected);
     btnOnline.innerHTML = onlineConnected
-      ? `${ONLINE_ICO}<span class="btn-label">已联机${rtt !== null ? ` (${rtt}ms)` : ''}</span>`
+      ? `${ONLINE_ICO}<span class="btn-label">已联机 · ${modeTag}${rtt !== null ? ` (${rtt}ms)` : ''}</span>`
       : `${ONLINE_ICO}<span class="btn-label">联机</span>${keyIconHtml('o', 'O', 'xs')}`;
     btnDebug.classList.toggle('active', renderer.showDebug);
     btnWorkbench.classList.toggle('active', workbench.isOpen());
@@ -321,6 +322,8 @@ function bootstrap(): void {
   ) {
     workbench.show(session.getP1Id());
     updateToolbarState();
+  } else {
+    onlineModal.applyUrlInviteIfPresent(session.getP1Id(), session.getStageId());
   }
 
   let lastTimestamp = performance.now();

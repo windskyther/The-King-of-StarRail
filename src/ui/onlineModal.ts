@@ -1,11 +1,14 @@
-import { isShortRoomCode } from '@engine/netcode/pairingCode';
+import { isShortRoomCode, normalizeRoomCode } from '@engine/netcode/pairingCode';
 import type { INetTransport } from '@engine/types/netcode';
 import { FIGHTER_LIST, getFighterDef } from '@game/data/roster';
 import { getStageDef, STAGE_LIST } from '@game/data/stages';
 import {
+  checkSignalingServerHealth,
+  normalizeSignalingServerUrl,
   type OnlineConnectionStatus,
   type OnlineMatchMeta,
   OnlinePeerSession,
+  type OnlineTransportMode,
 } from '@game/net/onlinePeer';
 
 export interface OnlinePairingCallbacks {
@@ -17,11 +20,30 @@ export interface OnlinePairingCallbacks {
 
 type ModalTab = 'host' | 'join';
 
+const STORAGE_SERVER_KEY = 'ksr_online_server_url';
+const DEFAULT_ONLINE_SERVER_URL = 'https://ksr-signaling.windskyther.workers.dev';
+
+function readDefaultServerUrl(): string {
+  const envUrl = import.meta.env.VITE_ONLINE_SERVER_URL?.trim();
+  return envUrl || DEFAULT_ONLINE_SERVER_URL;
+}
+
+function readInitialServerUrl(): string {
+  try {
+    const stored = window.localStorage.getItem(STORAGE_SERVER_KEY)?.trim();
+    if (stored) return stored;
+  } catch {
+    // Ignore storage access errors
+  }
+  return readDefaultServerUrl();
+}
+
 /**
- * In-game overlay for serverless P2P pairing-code multiplayer.
+ * In-game overlay for online multiplayer.
  * Supports:
- * - Cross-device / Internet P2P via compressed `KSR1:...` offer & answer codes
- * - Same-browser dual-tab quick pairing via 6-char room code (BroadcastChannel -> WebRTC)
+ * - Cross-device 6-char room codes via Cloudflare Worker signaling (Trickle ICE P2P + auto WebSocket Relay)
+ * - Serverless copy-pasteable `KSR1:...` pairing codes (manual fallback)
+ * - Same-browser dual-tab quick pairing via BroadcastChannel
  */
 export class OnlinePairingOverlay {
   private readonly root: HTMLDivElement;
@@ -34,6 +56,13 @@ export class OnlinePairingOverlay {
   private selectedStageId = STAGE_LIST[0]?.id ?? 'penacony';
   private inputDelay = 1;
 
+  private serverUrl = readInitialServerUrl();
+  private serverDraft = this.serverUrl;
+  private serverHealthText = '';
+  private serverHealthKind: 'info' | 'ok' | 'err' = 'info';
+  private testingServer = false;
+
+  private onlineRoomActive = false;
   private hostRoomCode = '';
   private hostOfferCode = '';
   private hostEncodedFighterId = '';
@@ -44,7 +73,7 @@ export class OnlinePairingOverlay {
   private guestAnswerCode = '';
   private guestEncodedFighterId = '';
 
-  private statusText = '选择角色后创建房间或加入房间（纯前端 P2P 直连，无需服务器）';
+  private statusText = '选择角色后创建房间或输入 6 位房间号加入';
   private statusKind: 'info' | 'ok' | 'warn' | 'err' = 'info';
   private busy = false;
   private rttMs: number | null = null;
@@ -62,7 +91,9 @@ export class OnlinePairingOverlay {
         this.busy = false;
         this.hostAnswerDraft = '';
         this.joinInputDraft = '';
-        this.statusText = `已连接房间 ${meta.roomCode}！你是 ${meta.localPlayer === 0 ? 'P1 (房主 · 左侧)' : 'P2 (加入方 · 右侧)'}`;
+        const modeLabel =
+          this.peer.getTransportMode() === 'relay' ? 'WebSocket 自动中继' : 'WebRTC P2P 直连';
+        this.statusText = `已连接房间 ${meta.roomCode}（${modeLabel}）！你是 ${meta.localPlayer === 0 ? 'P1 (房主 · 左侧)' : 'P2 (加入方 · 右侧)'}`;
         this.statusKind = 'ok';
         this.callbacks.onMatchReady(meta, transport, this.inputDelay);
         this.close();
@@ -80,6 +111,7 @@ export class OnlinePairingOverlay {
       },
       onDisconnect: (reason) => {
         this.connectedMeta = null;
+        this.onlineRoomActive = false;
         this.rttMs = null;
         this.busy = false;
         this.statusText = reason;
@@ -99,6 +131,10 @@ export class OnlinePairingOverlay {
     return this.connectedMeta !== null && this.peer.getStatus() === 'connected';
   }
 
+  getTransportMode(): OnlineTransportMode {
+    return this.peer.getTransportMode();
+  }
+
   getConnectedMeta(): OnlineMatchMeta | null {
     return this.connectedMeta;
   }
@@ -115,10 +151,38 @@ export class OnlinePairingOverlay {
     this.peer.sendRematch(seed);
   }
 
+  /**
+   * If opened via an invite link (`?room=ABCDEF` and optional `&server=...`),
+   * persist the server URL (if valid), pre-fill the Join tab, and open the modal.
+   */
+  applyUrlInviteIfPresent(defaultFighterId: string, defaultStageId: string): void {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rawServer = params.get('server')?.trim();
+      if (rawServer && normalizeSignalingServerUrl(rawServer)) {
+        this.saveServerUrl(rawServer);
+      }
+      const rawRoom = params.get('room')?.trim();
+      if (rawRoom) {
+        const room = normalizeRoomCode(rawRoom);
+        if (room.length === 6) {
+          this.tab = 'join';
+          this.joinInputDraft = room;
+          this.statusKind = 'info';
+          this.statusText = `已填入邀请房间号 ${room}，选好角色后点击「加入房间」即可开战`;
+          this.open(defaultFighterId, defaultStageId);
+        }
+      }
+    } catch {
+      // Ignore malformed URL params
+    }
+  }
+
   disconnect(notifyReason?: string): void {
     const wasConnected = this.connectedMeta !== null;
     this.peer.close();
     this.connectedMeta = null;
+    this.onlineRoomActive = false;
     this.hostRoomCode = '';
     this.hostOfferCode = '';
     this.hostEncodedFighterId = '';
@@ -138,7 +202,7 @@ export class OnlinePairingOverlay {
   }
 
   open(defaultFighterId: string, defaultStageId: string): void {
-    if (!this.connectedMeta && !this.hostOfferCode && !this.guestAnswerCode) {
+    if (!this.connectedMeta && !this.hostOfferCode && !this.guestAnswerCode && !this.onlineRoomActive) {
       this.selectedFighterId = defaultFighterId;
       this.selectedStageId = defaultStageId;
     }
@@ -167,6 +231,30 @@ export class OnlinePairingOverlay {
     return true;
   }
 
+  private saveServerUrl(raw: string): boolean {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      this.serverUrl = '';
+      this.serverDraft = '';
+      try {
+        window.localStorage.removeItem(STORAGE_SERVER_KEY);
+      } catch {
+        // Ignore
+      }
+      return true;
+    }
+    const norm = normalizeSignalingServerUrl(trimmed);
+    if (!norm) return false;
+    this.serverUrl = norm.httpBase;
+    this.serverDraft = norm.httpBase;
+    try {
+      window.localStorage.setItem(STORAGE_SERVER_KEY, norm.httpBase);
+    } catch {
+      // Ignore
+    }
+    return true;
+  }
+
   private handlePeerStatus(status: OnlineConnectionStatus, detail?: string): void {
     if (detail) this.statusText = detail;
     if (status === 'connected') this.statusKind = 'ok';
@@ -176,6 +264,7 @@ export class OnlinePairingOverlay {
 
     if (this.openFlag) {
       this.updateStatusBanner();
+      this.updateIceDiag();
     }
     this.callbacks.onStateChange();
   }
@@ -202,10 +291,10 @@ export class OnlinePairingOverlay {
     const titleWrap = document.createElement('div');
     const kicker = document.createElement('div');
     kicker.className = 'online-kicker';
-    kicker.textContent = 'WEBRTC P2P · ROLLBACK NETCODE';
+    kicker.textContent = 'TRICKLE ICE P2P · AUTO RELAY · ROLLBACK NETCODE';
     const title = document.createElement('h2');
     title.className = 'online-title';
-    title.textContent = '🌐 配对码联机对战';
+    title.textContent = '跨设备联机对战';
     titleWrap.append(kicker, title);
 
     const closeBtn = document.createElement('button');
@@ -240,10 +329,13 @@ export class OnlinePairingOverlay {
     const p1 = getFighterDef(meta.p1Id);
     const p2 = getFighterDef(meta.p2Id);
     const stage = getStageDef(meta.stageId);
+    const modeLabel =
+      this.peer.getTransportMode() === 'relay' ? 'WebSocket 自动中继' : 'WebRTC P2P 直连';
 
     const card = document.createElement('div');
     card.className = 'online-connected-card';
-    appendKvRow(card, '房间码', meta.roomCode);
+    appendKvRow(card, '房间号', meta.roomCode);
+    appendKvRow(card, '连接方式', modeLabel);
     appendKvRow(card, '你的身份', meta.localPlayer === 0 ? 'P1 (房主 · 左侧)' : 'P2 (加入方 · 右侧)');
     appendKvRow(card, '对局阵容', `${p1.name} vs ${p2.name}`);
     appendKvRow(card, '对战舞台', stage.name.split(' · ')[0] ?? stage.name);
@@ -255,6 +347,12 @@ export class OnlinePairingOverlay {
       'online-rtt-val',
     );
     body.appendChild(card);
+
+    const iceDiag = document.createElement('div');
+    iceDiag.className = 'online-ice-diag';
+    iceDiag.id = 'online-ice-diag';
+    iceDiag.textContent = this.peer.getIceSummary();
+    if (iceDiag.textContent) body.appendChild(iceDiag);
 
     const actions = document.createElement('div');
     actions.className = 'online-actions';
@@ -403,27 +501,140 @@ export class OnlinePairingOverlay {
       this.renderJoinTab(body);
     }
 
+    // ICE candidate diagnostic line
+    const iceDiag = document.createElement('div');
+    iceDiag.className = 'online-ice-diag';
+    iceDiag.id = 'online-ice-diag';
+    iceDiag.textContent = this.peer.getIceSummary();
+    if (iceDiag.textContent) body.appendChild(iceDiag);
+
+    // Server settings section (auto-expanded when not yet configured)
+    this.renderServerSettings(body);
+
     const tips = document.createElement('div');
     tips.className = 'online-tips';
-    tips.innerHTML = `
-      <div>• <strong>跨设备联机</strong>：房主复制 <code>KSR1:...</code> 邀请码发给好友 → 好友粘贴生成应答码发回 → 房主粘贴确认即可开战。</div>
-      <div>• <strong>本机双标签页秒连</strong>：同浏览器新开一个标签页，在“加入房间”直接输入 <strong>6 位短码</strong> 自动配对。</div>
-      <div>• 联机时双方均可自由使用 <strong>WASD + J/K/L/U/I</strong>、<strong>方向键 + 1~5</strong> 或手柄操作自己角色。</div>
-    `;
+    tips.innerHTML = this.serverUrl
+      ? `
+        <div>• <strong>跨设备 6 位房间号</strong>：房主创建后报 6 位短码或复制邀请链接，优先 <strong>Trickle ICE P2P 直连</strong>，受限网络自动切 <strong>WebSocket 中继</strong>。</div>
+        <div>• <strong>本机双标签页</strong>：同浏览器打开新标签页输 6 位短码同样可连接。</div>
+      `
+      : `
+        <div>• <strong>跨设备 6 位房间号</strong>：需在上方「联机服务器设置」填入你的免费 Cloudflare Worker 地址（详见 <code>workers/signaling/README.md</code>）。</div>
+        <div>• <strong>未配服务器时</strong>：仍可使用 <code>KSR1:...</code> 手动配对码或同浏览器双标签页 6 位短码。</div>
+      `;
     body.appendChild(tips);
 
     panel.appendChild(body);
   }
 
+  private renderServerSettings(body: HTMLDivElement): void {
+    const details = document.createElement('details');
+    details.className = 'online-details';
+    if (!this.serverUrl) details.open = true;
+
+    const summary = document.createElement('summary');
+    summary.textContent = this.serverUrl
+      ? `联机服务器设置（已配置：${this.serverUrl}）`
+      : '联机服务器设置（未配置 — 填入 Cloudflare Worker 地址以开启 6 位房间号秒连）';
+    details.appendChild(summary);
+
+    const row = document.createElement('div');
+    row.className = 'online-server-row';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'online-input';
+    input.placeholder = 'https://ksr-signaling.<子域>.workers.dev';
+    input.value = this.serverDraft;
+    input.addEventListener('input', () => {
+      this.serverDraft = input.value;
+    });
+
+    const testBtn = document.createElement('button');
+    testBtn.className = 'tool-btn';
+    testBtn.disabled = this.testingServer;
+    testBtn.textContent = this.testingServer ? '测试中...' : '测试连接';
+    testBtn.addEventListener('click', () => {
+      const target = input.value.trim();
+      if (!target) {
+        this.serverHealthKind = 'err';
+        this.serverHealthText = '请先输入服务器地址';
+        this.render();
+        return;
+      }
+      this.testingServer = true;
+      this.serverDraft = target;
+      this.render();
+      void checkSignalingServerHealth(target)
+        .then((res) => {
+          if (res.ok) {
+            this.serverHealthKind = 'ok';
+            this.serverHealthText = `连接正常 · ${res.latencyMs} ms · ${res.turnConfigured ? '已启用 TURN' : 'WebSocket 中继就绪'}`;
+          } else {
+            this.serverHealthKind = 'err';
+            this.serverHealthText = `连接失败：${res.error ?? '未知错误'}`;
+          }
+        })
+        .finally(() => {
+          this.testingServer = false;
+          if (this.openFlag) this.render();
+        });
+    });
+
+    const saveBtn = document.createElement('button');
+    saveBtn.className = 'tool-btn gold-outline';
+    saveBtn.textContent = '保存';
+    saveBtn.addEventListener('click', () => {
+      const ok = this.saveServerUrl(input.value);
+      if (!ok) {
+        this.serverHealthKind = 'err';
+        this.serverHealthText = '地址格式无效，请输入 https://...workers.dev';
+      } else {
+        this.serverHealthKind = 'ok';
+        this.serverHealthText = this.serverUrl ? `已保存：${this.serverUrl}` : '已清除服务器地址';
+      }
+      this.render();
+    });
+
+    const clearBtn = document.createElement('button');
+    clearBtn.className = 'tool-btn';
+    clearBtn.textContent = '恢复默认';
+    clearBtn.addEventListener('click', () => {
+      try {
+        window.localStorage.removeItem(STORAGE_SERVER_KEY);
+      } catch {
+        // Ignore
+      }
+      const fallbackUrl = readDefaultServerUrl();
+      this.serverUrl = fallbackUrl;
+      this.serverDraft = fallbackUrl;
+      this.serverHealthKind = 'info';
+      this.serverHealthText = `已恢复默认服务器：${fallbackUrl}`;
+      this.render();
+    });
+
+    row.append(input, testBtn, saveBtn, clearBtn);
+    details.appendChild(row);
+
+    if (this.serverHealthText) {
+      const hint = document.createElement('div');
+      hint.className = `online-server-hint ${this.serverHealthKind}`;
+      hint.textContent = this.serverHealthText;
+      details.appendChild(hint);
+    }
+
+    body.appendChild(details);
+  }
+
   private notifySelectionChangedIfEncoded(): void {
-    if (
+    const hostChanged =
       this.tab === 'host' &&
-      this.hostOfferCode &&
+      (this.hostOfferCode || this.onlineRoomActive) &&
       (this.selectedFighterId !== this.hostEncodedFighterId ||
-        this.selectedStageId !== this.hostEncodedStageId)
-    ) {
+        this.selectedStageId !== this.hostEncodedStageId);
+    if (hostChanged) {
       this.statusKind = 'warn';
-      this.statusText = '角色或舞台已变更，请点击“重新生成房间与配对码”以更新邀请码';
+      this.statusText = '角色或舞台已变更，请重新创建房间以同步最新选择';
       this.updateStatusBanner();
     } else if (
       this.tab === 'join' &&
@@ -432,23 +643,126 @@ export class OnlinePairingOverlay {
     ) {
       this.guestAnswerCode = '';
       this.statusKind = 'warn';
-      this.statusText = '已切换角色，请重新点击“加入房间 / 生成应答码”';
+      this.statusText = '已切换角色，请重新点击「加入房间 / 生成应答码」';
       this.render();
     }
   }
 
+  private buildInviteLink(roomCode: string): string {
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', roomCode);
+    if (this.serverUrl) {
+      url.searchParams.set('server', this.serverUrl);
+    }
+    return url.toString();
+  }
+
   private renderHostTab(body: HTMLDivElement): void {
+    if (this.serverUrl) {
+      const createOnlineBtn = document.createElement('button');
+      createOnlineBtn.className = 'tool-btn accent online-primary-btn';
+      createOnlineBtn.disabled = this.busy;
+      createOnlineBtn.textContent =
+        this.busy && !this.onlineRoomActive
+          ? '正在连接信令服务器...'
+          : this.onlineRoomActive
+            ? '重新创建 6 位联机房间'
+            : '① 创建 6 位联机房间（跨设备秒连）';
+      createOnlineBtn.addEventListener('click', () => {
+        if (this.busy) return;
+        this.busy = true;
+        this.hostOfferCode = '';
+        this.hostAnswerDraft = '';
+        this.render();
+        const fighterId = this.selectedFighterId;
+        const stageId = this.selectedStageId;
+        void this.peer
+          .createOnlineRoom(this.serverUrl, fighterId, stageId)
+          .then(({ roomCode }) => {
+            this.onlineRoomActive = true;
+            this.hostRoomCode = roomCode;
+            this.hostEncodedFighterId = fighterId;
+            this.hostEncodedStageId = stageId;
+          })
+          .catch((err: unknown) => {
+            this.onlineRoomActive = false;
+            this.statusKind = 'err';
+            this.statusText = err instanceof Error ? err.message : String(err);
+          })
+          .finally(() => {
+            this.busy = false;
+            if (this.openFlag) this.render();
+          });
+      });
+      body.appendChild(createOnlineBtn);
+
+      if (this.onlineRoomActive && this.hostRoomCode) {
+        const hero = document.createElement('div');
+        hero.className = 'online-room-hero';
+
+        const metaCol = document.createElement('div');
+        metaCol.className = 'online-room-hero-meta';
+        const lbl = document.createElement('span');
+        lbl.className = 'online-label';
+        lbl.textContent = '把此 6 位房间号（或邀请链接）发给好友即可开战：';
+        const codeEl = document.createElement('strong');
+        codeEl.className = 'online-short-code';
+        codeEl.textContent = this.hostRoomCode;
+        metaCol.append(lbl, codeEl);
+
+        const btnCol = document.createElement('div');
+        btnCol.className = 'online-actions';
+        const copyCodeBtn = document.createElement('button');
+        copyCodeBtn.className = 'tool-btn gold-outline';
+        copyCodeBtn.textContent = '复制房间号';
+        copyCodeBtn.addEventListener('click', () => void this.copyText(this.hostRoomCode, copyCodeBtn));
+
+        const copyLinkBtn = document.createElement('button');
+        copyLinkBtn.className = 'tool-btn accent';
+        copyLinkBtn.textContent = '复制邀请链接';
+        copyLinkBtn.addEventListener(
+          'click',
+          () => void this.copyText(this.buildInviteLink(this.hostRoomCode), copyLinkBtn),
+        );
+
+        btnCol.append(copyCodeBtn, copyLinkBtn);
+        hero.append(metaCol, btnCol);
+        body.appendChild(hero);
+      }
+
+      // Collapsible manual KSR1 fallback
+      const fallback = document.createElement('details');
+      fallback.className = 'online-details';
+      if (this.hostOfferCode) fallback.open = true;
+      const fSummary = document.createElement('summary');
+      fSummary.textContent = '备用：无服务器 KSR1 手动配对码';
+      fallback.appendChild(fSummary);
+      const inner = document.createElement('div');
+      inner.className = 'online-details-body';
+      this.appendManualHostControls(inner);
+      fallback.appendChild(inner);
+      body.appendChild(fallback);
+    } else {
+      this.appendManualHostControls(body);
+    }
+  }
+
+  private appendManualHostControls(container: HTMLDivElement): void {
     const createBtn = document.createElement('button');
-    createBtn.className = 'tool-btn accent online-primary-btn';
+    createBtn.className = this.serverUrl
+      ? 'tool-btn online-primary-btn'
+      : 'tool-btn accent online-primary-btn';
     createBtn.disabled = this.busy;
-    createBtn.textContent = this.busy && !this.hostOfferCode
-      ? '正在收集网络节点...'
-      : this.hostOfferCode
-        ? '重新生成房间与配对码'
-        : '① 生成房间与邀请码';
+    createBtn.textContent =
+      this.busy && !this.hostOfferCode
+        ? '正在收集网络节点...'
+        : this.hostOfferCode
+          ? '重新生成 KSR1 配对码'
+          : '生成无服务器房间与 KSR1 邀请码';
     createBtn.addEventListener('click', () => {
       if (this.busy) return;
       this.busy = true;
+      this.onlineRoomActive = false;
       this.hostAnswerDraft = '';
       this.render();
       const fighterId = this.selectedFighterId;
@@ -470,9 +784,9 @@ export class OnlinePairingOverlay {
           if (this.openFlag) this.render();
         });
     });
-    body.appendChild(createBtn);
+    container.appendChild(createBtn);
 
-    if (this.hostRoomCode && this.hostOfferCode) {
+    if (this.hostRoomCode && this.hostOfferCode && !this.onlineRoomActive) {
       const codeCard = document.createElement('div');
       codeCard.className = 'online-code-card';
 
@@ -510,9 +824,8 @@ export class OnlinePairingOverlay {
       offerArea.addEventListener('focus', () => offerArea.select());
       codeCard.appendChild(offerArea);
 
-      body.appendChild(codeCard);
+      container.appendChild(codeCard);
 
-      // Step 2: paste answer
       const answerCard = document.createElement('div');
       answerCard.className = 'online-code-card';
       const ansLabelRow = document.createElement('div');
@@ -527,7 +840,7 @@ export class OnlinePairingOverlay {
       const answerInput = document.createElement('textarea');
       answerInput.className = 'online-textarea';
       answerInput.value = this.hostAnswerDraft;
-      answerInput.placeholder = '在此粘贴对方发回的 KSR1:... 应答码（同浏览器用 6 位短码会自动连接，无需粘贴）';
+      answerInput.placeholder = '在此粘贴对方发回的 KSR1:... 应答码';
       answerInput.addEventListener('input', () => {
         this.hostAnswerDraft = answerInput.value;
       });
@@ -537,8 +850,7 @@ export class OnlinePairingOverlay {
         }),
       );
       ansLabelRow.append(ansSpan, pasteBtn);
-      answerCard.appendChild(ansLabelRow);
-      answerCard.appendChild(answerInput);
+      answerCard.append(ansLabelRow, answerInput);
 
       const submitAnswer = () => {
         if (this.busy) return;
@@ -579,7 +891,7 @@ export class OnlinePairingOverlay {
       connectBtn.textContent = '确认连接并开始对战';
       connectBtn.addEventListener('click', submitAnswer);
       answerCard.appendChild(connectBtn);
-      body.appendChild(answerCard);
+      container.appendChild(answerCard);
     }
   }
 
@@ -591,7 +903,9 @@ export class OnlinePairingOverlay {
     labelRow.className = 'online-label-row';
     const labelSpan = document.createElement('span');
     labelSpan.className = 'online-label';
-    labelSpan.textContent = '① 输入 6 位短码（同浏览器）或粘贴 KSR1:... 邀请码（跨设备）：';
+    labelSpan.textContent = this.serverUrl
+      ? '① 输入 6 位房间号（跨设备秒连）或粘贴 KSR1:... 邀请码：'
+      : '① 输入 6 位短码（同浏览器）或粘贴 KSR1:... 邀请码（跨设备）：';
 
     const pasteBtn = document.createElement('button');
     pasteBtn.className = 'tool-btn';
@@ -599,7 +913,9 @@ export class OnlinePairingOverlay {
     const offerInput = document.createElement('textarea');
     offerInput.className = 'online-textarea';
     offerInput.value = this.joinInputDraft;
-    offerInput.placeholder = '例如 6 位短码 AB3K7P，或房主发来的 KSR1:... 完整邀请码';
+    offerInput.placeholder = this.serverUrl
+      ? '输入房主发来的 6 位房间号（例如 AB3K7P），或 KSR1:... 邀请码'
+      : '例如 6 位短码 AB3K7P，或房主发来的 KSR1:... 完整邀请码';
     offerInput.addEventListener('input', () => {
       this.joinInputDraft = offerInput.value;
     });
@@ -609,8 +925,7 @@ export class OnlinePairingOverlay {
       }),
     );
     labelRow.append(labelSpan, pasteBtn);
-    joinCard.appendChild(labelRow);
-    joinCard.appendChild(offerInput);
+    joinCard.append(labelRow, offerInput);
 
     const submitJoin = () => {
       if (this.busy) return;
@@ -618,18 +933,21 @@ export class OnlinePairingOverlay {
       this.joinInputDraft = raw;
       if (!raw) {
         this.statusKind = 'warn';
-        this.statusText = '请输入 6 位短码或粘贴 KSR1:... 邀请码';
+        this.statusText = '请输入 6 位房间号或粘贴 KSR1:... 邀请码';
         this.updateStatusBanner();
         return;
       }
       this.busy = true;
       this.guestAnswerCode = '';
+      this.onlineRoomActive = false;
       this.render();
 
       const fighterId = this.selectedFighterId;
       if (isShortRoomCode(raw)) {
-        void this.peer
-          .joinByRoomCode(raw, fighterId)
+        const joinPromise = this.serverUrl
+          ? this.peer.joinOnlineRoom(this.serverUrl, raw, fighterId)
+          : this.peer.joinByRoomCode(raw, fighterId);
+        void joinPromise
           .catch((err: unknown) => {
             this.statusKind = 'err';
             this.statusText = err instanceof Error ? err.message : String(err);
@@ -666,7 +984,11 @@ export class OnlinePairingOverlay {
     const joinBtn = document.createElement('button');
     joinBtn.className = 'tool-btn accent online-primary-btn';
     joinBtn.disabled = this.busy;
-    joinBtn.textContent = this.busy ? '正在配对并生成节点...' : '加入房间 / 生成应答码';
+    joinBtn.textContent = this.busy
+      ? '正在连接房间...'
+      : this.serverUrl
+        ? '加入房间并自动连接'
+        : '加入房间 / 生成应答码';
     joinBtn.addEventListener('click', submitJoin);
     joinCard.appendChild(joinBtn);
     body.appendChild(joinCard);
@@ -701,6 +1023,12 @@ export class OnlinePairingOverlay {
     if (!bar) return;
     bar.className = `online-status ${this.statusKind}`;
     bar.textContent = this.statusText;
+  }
+
+  private updateIceDiag(): void {
+    const el = document.getElementById('online-ice-diag');
+    if (!el) return;
+    el.textContent = this.peer.getIceSummary();
   }
 
   private updateConnectedStats(): void {
