@@ -5,12 +5,22 @@ import { ReplayRecorder } from '@engine/netcode/replay';
 import { RollbackEngine } from '@engine/netcode/rollbackEngine';
 import { MockLatencyTransportPair } from '@engine/netcode/transport';
 import type { FrameInput } from '@engine/types/input';
-import type { RollbackStats } from '@engine/types/netcode';
-import type { GameState, SimEvent } from '@engine/types/state';
+import type { INetTransport, RollbackStats } from '@engine/types/netcode';
+import type { GameState, PlayerIndex, SimEvent } from '@engine/types/state';
 import { FIGHTER_ROSTER, getFighterDef } from '@game/data/roster';
 import { getStageDef, STAGE_MAP } from '@game/data/stages';
 
-export type PlayMode = '2p' | 'cpu' | 'training';
+export type PlayMode = '2p' | 'cpu' | 'training' | 'online';
+
+export interface OnlineStartOptions {
+  localPlayer: PlayerIndex;
+  p1Id: string;
+  p2Id: string;
+  stageId: string;
+  seed: number;
+  transport: INetTransport;
+  inputDelay?: number;
+}
 
 export interface SessionOptions {
   p1Id: string;
@@ -36,6 +46,10 @@ export class GameSession {
   private engine!: RollbackEngine;
   private peerEngine: RollbackEngine | null = null;
   private mockTransport: MockLatencyTransportPair | null = null;
+  private onlineTransport: INetTransport | null = null;
+  private onlineLocalPlayer: PlayerIndex = 0;
+  private onlineInputDelay = 1;
+  private onlineRiftCooldown = 0;
   private recorder!: ReplayRecorder;
 
   private accumulatorMs = 0;
@@ -73,6 +87,52 @@ export class GameSession {
 
   setMode(mode: PlayMode): void {
     this.mode = mode;
+    if (mode !== 'online') {
+      this.onlineTransport = null;
+    }
+    this.reset();
+  }
+
+  getOnlineLocalPlayer(): PlayerIndex | null {
+    return this.mode === 'online' ? this.onlineLocalPlayer : null;
+  }
+
+  startOnlineMatch(options: OnlineStartOptions): void {
+    this.mode = 'online';
+    this.rollbackSimLatency = 0;
+    this.p1Id = options.p1Id;
+    this.p2Id = options.p2Id;
+    this.stageId = options.stageId;
+    this.seed = options.seed;
+    this.onlineLocalPlayer = options.localPlayer;
+    this.onlineTransport = options.transport;
+    this.onlineInputDelay = Math.max(0, Math.min(6, options.inputDelay ?? 1));
+    this.reset();
+  }
+
+  setOnlineInputDelay(frames: number): void {
+    this.onlineInputDelay = Math.max(0, Math.min(6, frames));
+  }
+
+  getOnlineInputDelay(): number {
+    return this.onlineInputDelay;
+  }
+
+  isOnlineStalled(): boolean {
+    return this.mode === 'online' && this.engine.isStalled();
+  }
+
+  restartOnlineMatch(seed: number): void {
+    if (this.mode !== 'online' || !this.onlineTransport) return;
+    this.seed = seed;
+    // Drain stale queued packets from the previous round before creating the new engine.
+    this.onlineTransport.poll();
+    this.reset();
+  }
+
+  leaveOnlineMatch(fallbackMode: PlayMode = '2p'): void {
+    this.onlineTransport = null;
+    this.mode = fallbackMode;
     this.reset();
   }
 
@@ -105,9 +165,23 @@ export class GameSession {
 
     this.recorder = new ReplayRecorder(this.seed, this.p1Id, this.p2Id);
     this.accumulatorMs = 0;
+    this.onlineRiftCooldown = 0;
     this.lastEvents = [];
 
-    if (this.rollbackSimLatency > 0) {
+    if (this.mode === 'online' && this.onlineTransport) {
+      this.mockTransport = null;
+      this.peerEngine = null;
+      this.engine = new RollbackEngine(initial, FIGHTER_ROSTER, {
+        stages: STAGE_MAP,
+        localPlayer: this.onlineLocalPlayer,
+        transport: this.onlineTransport,
+        config: {
+          inputDelay: this.onlineInputDelay,
+          maxRollbackFrames: 30,
+          inputRedundancy: 12,
+        },
+      });
+    } else if (this.rollbackSimLatency > 0) {
       this.mockTransport = new MockLatencyTransportPair(this.rollbackSimLatency);
       this.engine = new RollbackEngine(initial, FIGHTER_ROSTER, {
         stages: STAGE_MAP,
@@ -158,21 +232,43 @@ export class GameSession {
 
     while (this.accumulatorMs >= FIXED_DT_MS) {
       this.accumulatorMs -= FIXED_DT_MS;
-      const p1Input = sampleP1();
-      const p2Input =
-        this.mode === 'cpu'
-          ? computeCpuInput(this.engine.getState() as GameState, 1)
-          : sampleP2();
-
-      this.recorder.recordFrame(p1Input, p2Input);
-
       let events: SimEvent[];
-      if (this.mockTransport && this.peerEngine) {
-        this.mockTransport.stepClock();
-        events = this.engine.advanceNetworked(p1Input);
-        this.peerEngine.advanceNetworked(p2Input);
+
+      if (this.mode === 'online' && this.onlineTransport) {
+        // Gentle GGPO clock-rift equalization: if our simulation clock leads the remote peer
+        // by >= 1.5 frames, yield 1 tick periodically so both peers converge smoothly to 0 rift.
+        const rift = this.engine.getFrameRift();
+        if (this.onlineRiftCooldown > 0) {
+          this.onlineRiftCooldown -= 1;
+        } else if (rift >= 1.5) {
+          this.onlineRiftCooldown = rift >= 4 ? 5 : 12;
+          this.engine.pollTransport();
+          continue;
+        }
+
+        const localInput = this.onlineLocalPlayer === 0 ? sampleP1() : sampleP2();
+        events = this.engine.advanceNetworked(localInput);
+        if (this.engine.isStalled()) {
+          // Discard accumulated wall-clock backlog while waiting for the remote peer.
+          this.accumulatorMs = 0;
+          break;
+        }
       } else {
-        events = this.engine.advanceLocal(p1Input, p2Input);
+        const p1Input = sampleP1();
+        const p2Input =
+          this.mode === 'cpu'
+            ? computeCpuInput(this.engine.getState() as GameState, 1)
+            : sampleP2();
+
+        this.recorder.recordFrame(p1Input, p2Input);
+
+        if (this.mockTransport && this.peerEngine) {
+          this.mockTransport.stepClock();
+          events = this.engine.advanceNetworked(p1Input);
+          this.peerEngine.advanceNetworked(p2Input);
+        } else {
+          events = this.engine.advanceLocal(p1Input, p2Input);
+        }
       }
 
       this.lastEvents = events;

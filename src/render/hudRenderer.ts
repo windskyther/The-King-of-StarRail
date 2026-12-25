@@ -7,8 +7,14 @@ import {
   VIEWPORT_WIDTH,
 } from '@engine/core/constants';
 import type { ElementType, FighterDef } from '@engine/types/fighter';
-import type { FighterState, GameState } from '@engine/types/state';
+import type { FighterState, GameState, PlayerIndex } from '@engine/types/state';
 import type { SpriteRegistry } from './spriteRegistry';
+
+export interface OnlineHudInfo {
+  localPlayer: PlayerIndex;
+  rttMs: number | null;
+  stalled: boolean;
+}
 
 const UI_FONT = '"Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
 const NUM_FONT = '"Segoe UI", "DIN Alternate", ui-sans-serif, system-ui, sans-serif';
@@ -49,6 +55,7 @@ export class HudRenderer {
     state: Readonly<GameState>,
     defs: readonly [FighterDef, FighterDef],
     sprites: SpriteRegistry,
+    onlineInfo?: OnlineHudInfo | null,
   ): void {
     const f0 = state.fighters[0];
     const f1 = state.fighters[1];
@@ -65,11 +72,29 @@ export class HudRenderer {
       }
     }
 
-    this.drawTopFighterHud(ctx, f0, defs[0], sprites.getPortrait(defs[0].id), this.delayedHp[0], true, state.frame);
-    this.drawTopFighterHud(ctx, f1, defs[1], sprites.getPortrait(defs[1].id), this.delayedHp[1], false, state.frame);
-    this.drawCenterTimer(ctx, state);
-    this.drawBottomDeck(ctx, f0, defs[0], true, state.frame);
-    this.drawBottomDeck(ctx, f1, defs[1], false, state.frame);
+    this.drawTopFighterHud(
+      ctx,
+      f0,
+      defs[0],
+      sprites.getPortrait(defs[0].id),
+      this.delayedHp[0],
+      true,
+      state.frame,
+      onlineInfo?.localPlayer === 0,
+    );
+    this.drawTopFighterHud(
+      ctx,
+      f1,
+      defs[1],
+      sprites.getPortrait(defs[1].id),
+      this.delayedHp[1],
+      false,
+      state.frame,
+      onlineInfo?.localPlayer === 1,
+    );
+    this.drawCenterTimer(ctx, state, onlineInfo);
+    this.drawBottomDeck(ctx, f0, defs[0], true, state.frame, onlineInfo ? onlineInfo.localPlayer === 0 : null);
+    this.drawBottomDeck(ctx, f1, defs[1], false, state.frame, onlineInfo ? onlineInfo.localPlayer === 1 : null);
 
     // Combo callouts: combo *received* by the opponent is credited to the attacker's side.
     const comboSides = [
@@ -111,6 +136,7 @@ export class HudRenderer {
     delayedHp: number,
     isLeft: boolean,
     frame: number,
+    isOnlineLocal = false,
   ): void {
     const portSize = 44;
     const portX = isLeft ? 10 : VIEWPORT_WIDTH - 10 - portSize;
@@ -180,7 +206,14 @@ export class HudRenderer {
     ctx.font = `700 10.5px ${UI_FONT}`;
     ctx.textAlign = isLeft ? 'left' : 'right';
     const nameX = isLeft ? barX + 2 : barX + barW - 2;
-    drawCrispText(ctx, `${def.name}  ${def.englishName}`, nameX, barY - 5, enhanced ? '#fdba74' : '#f8fafc');
+    const baseName = `${def.name}  ${def.englishName}`;
+    drawCrispText(ctx, baseName, nameX, barY - 5, enhanced ? '#fdba74' : '#f8fafc');
+    if (isOnlineLocal) {
+      const nameW = ctx.measureText(baseName).width;
+      ctx.font = `800 8.5px ${UI_FONT}`;
+      const tagX = isLeft ? nameX + nameW + 6 : nameX - nameW - 6;
+      drawCrispText(ctx, '★你', tagX, barY - 5.5, '#4ef2c8');
+    }
 
     for (let r = 0; r < ROUNDS_TO_WIN; r++) {
       const pipX = isLeft ? barX + barW - 8 - r * 13 : barX + 8 + r * 13;
@@ -328,7 +361,11 @@ export class HudRenderer {
     ctx.restore();
   }
 
-  private drawCenterTimer(ctx: CanvasRenderingContext2D, state: Readonly<GameState>): void {
+  private drawCenterTimer(
+    ctx: CanvasRenderingContext2D,
+    state: Readonly<GameState>,
+    onlineInfo?: OnlineHudInfo | null,
+  ): void {
     const cx = VIEWPORT_WIDTH / 2;
     const y = 7;
 
@@ -373,6 +410,21 @@ export class HudRenderer {
     ctx.font = `700 8px ${UI_FONT}`;
     ctx.fillStyle = '#e6c27a';
     ctx.fillText(state.trainingMode ? '练习模式' : `ROUND ${state.roundNumber}`, cx, y + 48);
+
+    if (onlineInfo) {
+      const pillW = onlineInfo.stalled ? 72 : 62;
+      ctx.fillStyle = 'rgba(7, 12, 24, 0.9)';
+      ctx.fillRect(cx - pillW / 2, y + 52, pillW, 11);
+      ctx.font = `700 7.5px ${UI_FONT}`;
+      if (onlineInfo.stalled) {
+        ctx.fillStyle = '#fde047';
+        ctx.fillText('⟳ 等待对手同步', cx, y + 60);
+      } else {
+        const rtt = onlineInfo.rttMs;
+        ctx.fillStyle = rtt === null ? '#94a3b8' : rtt < 65 ? '#4ef2c8' : rtt < 130 ? '#fde047' : '#fb7185';
+        ctx.fillText(rtt !== null ? `P2P · ${rtt}ms` : 'P2P · 已直连', cx, y + 60);
+      }
+    }
     ctx.restore();
   }
 
@@ -382,6 +434,7 @@ export class HudRenderer {
     def: FighterDef,
     isLeft: boolean,
     frame: number,
+    isOnlineLocal: boolean | null = null,
   ): void {
     const ultReady = f.energy >= f.maxEnergy;
     const orbR = 18;
@@ -438,7 +491,9 @@ export class HudRenderer {
       ctx.font = `800 8.5px ${UI_FONT}`;
       drawCrispText(ctx, '终结技', orbX, orbY - 0.5, '#fde047');
       ctx.font = `700 8px ${NUM_FONT}`;
-      drawCrispText(ctx, isLeft ? '[U]' : '[4]', orbX, orbY + 9, '#ffffff');
+      const ultKeyHint =
+        isOnlineLocal === null ? (isLeft ? '[U]' : '[4]') : isOnlineLocal ? '[U]' : 'MAX';
+      drawCrispText(ctx, ultKeyHint, orbX, orbY + 9, '#ffffff');
     } else {
       ctx.font = `600 6.5px ${UI_FONT}`;
       drawCrispText(ctx, '能量', orbX, orbY - 4, '#94a3b8');

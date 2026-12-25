@@ -7,7 +7,7 @@ import type { FighterState, GameState, SimEvent } from '@engine/types/state';
 import { STAGE_LIST } from '@game/data/stages';
 import { FightingCamera } from './camera';
 import { renderDebugBoxes, renderDebugTelemetryHD } from './debugOverlay';
-import { HudRenderer } from './hudRenderer';
+import { HudRenderer, type OnlineHudInfo } from './hudRenderer';
 import { renderProceduralFighter, renderProjectile } from './proceduralSprites';
 import { ALL_SPRITE_MANIFESTS } from './spriteManifests';
 import { SpriteRegistry } from './spriteRegistry';
@@ -93,6 +93,7 @@ export class CanvasRenderer {
     stage: StageDef,
     rollbackStats: RollbackStats,
     peerChecksum: number | null,
+    onlineInfo?: OnlineHudInfo | null,
   ): void {
     this.syncCanvasResolutions();
 
@@ -275,7 +276,7 @@ export class CanvasRenderer {
     hCtx.restore();
 
     // Crisp HD HUD (portraits, HP/Toughness/SP/Ult, announcements, Super Flash cut-in)
-    this.hud.render(hCtx, state, defs, this.sprites);
+    this.hud.render(hCtx, state, defs, this.sprites, onlineInfo);
 
     // Crisp HD F1 Debug Telemetry text panel
     if (this.showDebug) {

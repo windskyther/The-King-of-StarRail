@@ -55,6 +55,10 @@ export class RollbackEngine {
   private maxObservedRollback = 0;
   private totalRollbacks = 0;
   private desyncDetected = false;
+  private remoteAckedFrame = -1;
+  private remoteAdvantage = 0;
+  private lastChecksumSentBucket = 0;
+  private stalled = false;
 
   private readonly localPlayer: PlayerIndex | null;
   private readonly transport: INetTransport | null;
@@ -99,7 +103,25 @@ export class RollbackEngine {
       predictedFrames: Math.max(0, this.state.frame - 1 - confirmedFrame),
       desyncDetected: this.desyncDetected,
       localChecksum: this.localChecksums.get(this.state.frame) ?? hashGameState(this.state),
+      stalled: this.stalled,
+      frameRift: this.getFrameRift(),
     };
+  }
+
+  isStalled(): boolean {
+    return this.stalled;
+  }
+
+  /**
+   * Estimated clock/frame lead (+) or lag (-) relative to the remote peer,
+   * cancelling out symmetric network RTT via `(localAdvantage - remoteAdvantage) / 2`.
+   */
+  getFrameRift(): number {
+    if (this.localPlayer === null) return 0;
+    const remotePlayer: PlayerIndex = this.localPlayer === 0 ? 1 : 0;
+    if (this.highestConfirmed[remotePlayer] < 0) return 0;
+    const localAdv = this.state.frame - (this.highestConfirmed[remotePlayer] + 1);
+    return (localAdv - this.remoteAdvantage) * 0.5;
   }
 
   /**
@@ -130,9 +152,23 @@ export class RollbackEngine {
     }
 
     const remotePlayer: PlayerIndex = this.localPlayer === 0 ? 1 : 0;
-    const f = this.state.frame;
 
-    // 1. Record local input with configured local input delay.
+    // 1. Receive any arrived remote packets first (this may also clear a previous stall).
+    this.pollTransport();
+
+    const f = this.state.frame;
+    const unconfirmedRemote = f - (this.highestConfirmed[remotePlayer] + 1);
+    const maxPredict = Math.max(2, this.config.maxRollbackFrames - 2);
+    if (this.transport && unconfirmedRemote >= maxPredict) {
+      // Never step past the rollback snapshot window (which would cause irreversible desync);
+      // re-broadcast unacknowledged local inputs as keepalive and wait for remote peer.
+      this.stalled = true;
+      this.sendRedundantInputs(this.highestConfirmed[this.localPlayer], remotePlayer);
+      return [];
+    }
+    this.stalled = false;
+
+    // 2. Record local input with configured local input delay.
     const targetFrame = f + this.config.inputDelay;
     const sanitized = sanitizeInput(localRawInput);
     // Fill any initial delay frames with NONE if not yet set.
@@ -144,39 +180,8 @@ export class RollbackEngine {
     this.confirmedInputs[this.localPlayer].set(targetFrame, sanitized);
     this.updateHighestConfirmed(this.localPlayer);
 
-    // 2. Send redundant local input packet (+ periodic checksum).
-    if (this.transport) {
-      const startFrame = Math.max(0, targetFrame - this.config.inputRedundancy + 1);
-      const inputs: FrameInput[] = [];
-      for (let i = startFrame; i <= targetFrame; i++) {
-        inputs.push(this.confirmedInputs[this.localPlayer].get(i) ?? InputBits.NONE);
-      }
-
-      const packet: InputPacket = {
-        type: 'input',
-        player: this.localPlayer,
-        startFrame,
-        inputs,
-      };
-
-      const confirmedAll = Math.min(this.highestConfirmed[0], this.highestConfirmed[1]);
-      if (
-        confirmedAll > 0 &&
-        confirmedAll % this.config.checksumInterval === 0
-      ) {
-        const chkFrame = confirmedAll + 1;
-        const chk = this.localChecksums.get(chkFrame);
-        if (chk !== undefined) {
-          packet.checksumFrame = chkFrame;
-          packet.checksum = chk;
-        }
-      }
-
-      this.transport.send(packet);
-    }
-
-    // 3. Receive remote inputs & apply rollback if needed.
-    this.pollTransport();
+    // 3. Send redundant local input packet (+ dynamic unacked tail, frame advantage, & checksum).
+    this.sendRedundantInputs(targetFrame, remotePlayer);
 
     // 4. Resolve inputs for current frame f (predicting remote if unconfirmed).
     const p0Input =
@@ -225,7 +230,20 @@ export class RollbackEngine {
     let earliestMispredict = Number.POSITIVE_INFINITY;
 
     for (const pkt of packets) {
+      if (pkt.type === 'ack') {
+        if (pkt.confirmedFrame > this.remoteAckedFrame) {
+          this.remoteAckedFrame = pkt.confirmedFrame;
+        }
+        continue;
+      }
       if (pkt.type !== 'input') continue;
+
+      if (pkt.ackFrame !== undefined && pkt.ackFrame > this.remoteAckedFrame) {
+        this.remoteAckedFrame = pkt.ackFrame;
+      }
+      if (pkt.advantage !== undefined && Number.isFinite(pkt.advantage)) {
+        this.remoteAdvantage = pkt.advantage;
+      }
 
       if (pkt.checksumFrame !== undefined && pkt.checksum !== undefined) {
         const localChk = this.localChecksums.get(pkt.checksumFrame);
@@ -256,6 +274,45 @@ export class RollbackEngine {
       return this.rollbackAndResimulate(earliestMispredict);
     }
     return false;
+  }
+
+  private sendRedundantInputs(targetFrame: number, remotePlayer: PlayerIndex): void {
+    if (!this.transport || this.localPlayer === null || targetFrame < 0) return;
+
+    const minByRedundancy = Math.max(0, targetFrame - this.config.inputRedundancy + 1);
+    const minByUnacked = Math.max(0, this.remoteAckedFrame + 1);
+    const maxPacketSpan = Math.max(this.config.inputRedundancy, this.config.maxRollbackFrames + 8);
+    const minAllowed = Math.max(0, targetFrame - maxPacketSpan + 1);
+    const startFrame = Math.max(minAllowed, Math.min(minByRedundancy, minByUnacked));
+
+    const inputs: FrameInput[] = [];
+    for (let i = startFrame; i <= targetFrame; i++) {
+      inputs.push(this.confirmedInputs[this.localPlayer].get(i) ?? InputBits.NONE);
+    }
+
+    const packet: InputPacket = {
+      type: 'input',
+      player: this.localPlayer,
+      startFrame,
+      inputs,
+      ackFrame: this.highestConfirmed[remotePlayer],
+      advantage: this.state.frame - (this.highestConfirmed[remotePlayer] + 1),
+    };
+
+    const confirmedAll = Math.min(this.highestConfirmed[0], this.highestConfirmed[1]);
+    const interval = Math.max(1, this.config.checksumInterval);
+    const chkBucket = Math.floor(confirmedAll / interval) * interval;
+    if (chkBucket > 0 && chkBucket > this.lastChecksumSentBucket) {
+      const chkFrame = chkBucket + 1;
+      const chk = this.localChecksums.get(chkFrame);
+      if (chk !== undefined) {
+        packet.checksumFrame = chkFrame;
+        packet.checksum = chk;
+        this.lastChecksumSentBucket = chkBucket;
+      }
+    }
+
+    this.transport.send(packet);
   }
 
   private getOrPredictInput(player: PlayerIndex, frame: number): FrameInput {
@@ -335,10 +392,15 @@ export class RollbackEngine {
     for (const key of this.simulatedInputs.keys()) {
       if (key < keepAfter) this.simulatedInputs.delete(key);
     }
-    // Keep slightly longer checksum window for delayed checksum checks.
+    // Keep slightly longer checksum & confirmed-input window for delayed packets/checks.
     const chkKeepAfter = this.state.frame - this.config.maxRollbackFrames - 64;
     for (const key of this.localChecksums.keys()) {
       if (key < chkKeepAfter) this.localChecksums.delete(key);
+    }
+    for (const map of this.confirmedInputs) {
+      for (const key of map.keys()) {
+        if (key < chkKeepAfter) map.delete(key);
+      }
     }
   }
 }

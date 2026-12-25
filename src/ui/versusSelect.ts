@@ -95,6 +95,7 @@ const MODE_BADGE: Record<PlayMode, string> = {
   '2p': '2P VERSUS · 双人对战',
   cpu: '1P vs CPU · 街机挑战',
   training: 'TRAINING · 自由练习',
+  online: 'ONLINE P2P · 配对码联机',
 };
 
 /**

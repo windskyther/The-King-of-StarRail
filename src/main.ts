@@ -7,6 +7,7 @@ import { GameSession, type PlayMode } from '@game/session/gameSession';
 import { LocalInputManager } from '@input/keyboardInput';
 import { CanvasRenderer } from '@render/canvasRenderer';
 import { AnimationWorkbench } from './studio/animationWorkbench';
+import { OnlinePairingOverlay } from './ui/onlineModal';
 import { VersusSelectOverlay } from './ui/versusSelect';
 
 function requireEl<T extends HTMLElement>(id: string): T {
@@ -24,6 +25,7 @@ function bootstrap(): void {
   const btnMode2p = requireEl<HTMLButtonElement>('btn-mode-2p');
   const btnModeCpu = requireEl<HTMLButtonElement>('btn-mode-cpu');
   const btnModeTraining = requireEl<HTMLButtonElement>('btn-mode-training');
+  const btnOnline = requireEl<HTMLButtonElement>('btn-online');
   const btnDebug = requireEl<HTMLButtonElement>('btn-debug');
   const btnWorkbench = requireEl<HTMLButtonElement>('btn-workbench');
   const btnRollbackSim = requireEl<HTMLButtonElement>('btn-rollback-sim');
@@ -58,12 +60,52 @@ function bootstrap(): void {
   const versusSelect = new VersusSelectOverlay(overlayRoot, renderer.sprites, audio, {
     onConfirm: (p1Id, p2Id, stageId) => {
       audio.unlock();
+      if (onlineModal.isConnected()) {
+        onlineModal.disconnect();
+      }
       session.setFighters(p1Id, p2Id);
       session.setStage(stageId);
       syncRendererReset();
       updateToolbarState();
     },
     onClose: () => {
+      updateToolbarState();
+    },
+  });
+
+  const onlineModal = new OnlinePairingOverlay(overlayRoot, {
+    onMatchReady: (meta, transport, inputDelay) => {
+      audio.unlock();
+      if (versusSelect.isOpen()) {
+        versusSelect.close();
+      }
+      input.clearHeld();
+      session.startOnlineMatch({
+        localPlayer: meta.localPlayer,
+        p1Id: meta.p1Id,
+        p2Id: meta.p2Id,
+        stageId: meta.stageId,
+        seed: meta.seed,
+        transport,
+        inputDelay,
+      });
+      syncRendererReset();
+      updateToolbarState();
+    },
+    onRematch: (seed) => {
+      audio.unlock();
+      session.restartOnlineMatch(seed);
+      syncRendererReset();
+      updateToolbarState();
+    },
+    onDisconnect: () => {
+      if (session.getMode() === 'online') {
+        session.leaveOnlineMatch('2p');
+        syncRendererReset();
+      }
+      updateToolbarState();
+    },
+    onStateChange: () => {
       updateToolbarState();
     },
   });
@@ -75,6 +117,12 @@ function bootstrap(): void {
     btnMode2p.classList.toggle('active', mode === '2p');
     btnModeCpu.classList.toggle('active', mode === 'cpu');
     btnModeTraining.classList.toggle('active', mode === 'training');
+    const onlineConnected = onlineModal.isConnected();
+    const rtt = onlineModal.getRttMs();
+    btnOnline.classList.toggle('active', onlineModal.isOpen() || onlineConnected);
+    btnOnline.textContent = onlineConnected
+      ? `🌐 已联机${rtt !== null ? ` (${rtt}ms)` : ''}`
+      : '🌐 联机 (O)';
     btnDebug.classList.toggle('active', renderer.showDebug);
     btnWorkbench.classList.toggle('active', workbench.isOpen());
     btnSelectModal.classList.toggle('active', versusSelect.isOpen());
@@ -87,8 +135,30 @@ function bootstrap(): void {
     btnMute.classList.toggle('active', !audio.isMuted());
   };
 
+  const toggleOnlineModal = () => {
+    audio.unlock();
+    if (onlineModal.isOpen()) {
+      audio.playUiCancel();
+      onlineModal.close();
+    } else {
+      if (versusSelect.isOpen()) {
+        versusSelect.close();
+      }
+      input.clearHeld();
+      audio.playUiMove();
+      const localPlayer = session.getOnlineLocalPlayer();
+      const defaultFighter =
+        localPlayer === 1 ? session.getP2Id() : session.getP1Id();
+      onlineModal.open(defaultFighter, session.getStageId());
+      updateToolbarState();
+    }
+  };
+
   const toggleSelectModal = () => {
     audio.unlock();
+    if (onlineModal.isOpen()) {
+      onlineModal.close();
+    }
     if (versusSelect.isOpen()) {
       audio.playUiCancel();
       versusSelect.close();
@@ -106,6 +176,9 @@ function bootstrap(): void {
 
   const cycleStage = () => {
     audio.unlock();
+    if (onlineModal.isConnected()) {
+      onlineModal.disconnect();
+    }
     const idx = STAGE_LIST.findIndex((s) => s.id === session.getStageId());
     const next = STAGE_LIST[(idx + 1) % STAGE_LIST.length]!;
     session.setStage(next.id);
@@ -115,6 +188,9 @@ function bootstrap(): void {
 
   const switchMode = (mode: PlayMode) => {
     audio.unlock();
+    if (onlineModal.isConnected() && mode !== 'online') {
+      onlineModal.disconnect();
+    }
     session.setMode(mode);
     if (mode === 'training') {
       renderer.showDebug = true;
@@ -128,6 +204,7 @@ function bootstrap(): void {
   btnMode2p.addEventListener('click', () => switchMode('2p'));
   btnModeCpu.addEventListener('click', () => switchMode('cpu'));
   btnModeTraining.addEventListener('click', () => switchMode('training'));
+  btnOnline.addEventListener('click', toggleOnlineModal);
 
   btnDebug.addEventListener('click', () => {
     renderer.showDebug = !renderer.showDebug;
@@ -143,6 +220,10 @@ function bootstrap(): void {
   });
 
   btnRollbackSim.addEventListener('click', () => {
+    if (onlineModal.isConnected()) {
+      onlineModal.disconnect();
+      session.leaveOnlineMatch('2p');
+    }
     const nextLatency = session.getRollbackSimLatency() > 0 ? 0 : 4;
     session.setRollbackSimLatency(nextLatency);
     if (nextLatency > 0) {
@@ -160,12 +241,21 @@ function bootstrap(): void {
 
   btnRestart.addEventListener('click', () => {
     audio.unlock();
-    session.reset();
+    if (session.getMode() === 'online' && onlineModal.isConnected()) {
+      const seed = ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 0x57a44a11;
+      onlineModal.sendRematch(seed);
+      session.restartOnlineMatch(seed);
+    } else {
+      session.reset();
+    }
     syncRendererReset();
   });
 
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     audio.unlock();
+    if (onlineModal.isOpen()) {
+      if (onlineModal.handleKeyDown(e)) return;
+    }
     if (workbench.isOpen()) {
       if (workbench.handleKeyDown(e)) return;
     }
@@ -176,6 +266,11 @@ function bootstrap(): void {
       }
       workbench.toggle(session.getP1Id());
       updateToolbarState();
+      return;
+    }
+    if (e.code === 'KeyO' && !e.ctrlKey && !e.metaKey && !versusSelect.isOpen()) {
+      e.preventDefault();
+      toggleOnlineModal();
       return;
     }
     if (e.code === 'Tab') {
@@ -191,7 +286,13 @@ function bootstrap(): void {
       renderer.showDebug = !renderer.showDebug;
       updateToolbarState();
     } else if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !versusSelect.isOpen()) {
-      session.reset();
+      if (session.getMode() === 'online' && onlineModal.isConnected()) {
+        const seed = ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 0x57a44a11;
+        onlineModal.sendRematch(seed);
+        session.restartOnlineMatch(seed);
+      } else {
+        session.reset();
+      }
       syncRendererReset();
     } else if (e.code === 'KeyM' && !e.ctrlKey && !e.metaKey && !versusSelect.isOpen()) {
       audio.setMuted(!audio.isMuted());
@@ -214,6 +315,34 @@ function bootstrap(): void {
   }
 
   let lastTimestamp = performance.now();
+
+  // Keep online rollback packets ticking at ~60 Hz even when this tab is occluded (e.g. testing
+  // 6-char room codes across two tabs of the same browser window, where rAF pauses in hidden tabs
+  // while active WebRTC connections remain exempt from 1 Hz background timer throttling).
+  window.setInterval(() => {
+    if (!document.hidden || session.getMode() !== 'online' || !onlineModal.isConnected()) {
+      return;
+    }
+    const now = performance.now();
+    const deltaMs = now - lastTimestamp;
+    lastTimestamp = now;
+    const activeStage = getStageDef(session.getStageId());
+    session.update(
+      deltaMs,
+      () => 0,
+      () => 0,
+      (events) => {
+        renderer.handleEvents(events, activeStage);
+      },
+    );
+  }, 16);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      lastTimestamp = performance.now();
+    }
+  });
+
   const loop = (now: number) => {
     const deltaMs = now - lastTimestamp;
     lastTimestamp = now;
@@ -226,12 +355,23 @@ function bootstrap(): void {
 
     if (versusSelect.isOpen()) {
       versusSelect.updateAndRender(deltaMs);
-    } else {
+    } else if (!onlineModal.isOpen() || session.getMode() === 'online') {
       const activeStage = getStageDef(session.getStageId());
+      const isOnline = session.getMode() === 'online';
       session.update(
         deltaMs,
-        () => input.samplePlayer(0),
-        () => input.samplePlayer(1),
+        () =>
+          onlineModal.isOpen()
+            ? 0
+            : isOnline
+              ? input.sampleAnyLocal()
+              : input.samplePlayer(0),
+        () =>
+          onlineModal.isOpen()
+            ? 0
+            : isOnline
+              ? input.sampleAnyLocal()
+              : input.samplePlayer(1),
         (events) => {
           renderer.handleEvents(events, activeStage);
           audio.handleEvents(events);
@@ -245,8 +385,24 @@ function bootstrap(): void {
       getFighterDef(state.fighters[1].fighterId),
     ] as const;
     const stage = getStageDef(state.stageId);
+    const localOnlinePlayer = session.getOnlineLocalPlayer();
+    const onlineHud =
+      localOnlinePlayer !== null && onlineModal.isConnected()
+        ? {
+            localPlayer: localOnlinePlayer,
+            rttMs: onlineModal.getRttMs(),
+            stalled: session.isOnlineStalled(),
+          }
+        : null;
 
-    renderer.render(state, defs, stage, session.getRollbackStats(), session.getPeerChecksum());
+    renderer.render(
+      state,
+      defs,
+      stage,
+      session.getRollbackStats(),
+      session.getPeerChecksum(),
+      onlineHud,
+    );
     requestAnimationFrame(loop);
   };
 

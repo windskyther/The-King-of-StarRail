@@ -45,6 +45,14 @@ const PREVENT_SCROLL_CODES = new Set([
   'Space',
 ]);
 
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as { tagName?: string; isContentEditable?: boolean };
+  if (el.isContentEditable) return true;
+  const tag = el.tagName?.toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
 /**
  * Samples local 2-player Keyboard (by physical KeyboardEvent.code so IME never breaks controls)
  * and standard HTML5 Gamepad API controllers into compact 16-bit FrameInput masks.
@@ -57,6 +65,9 @@ export class LocalInputManager {
 
   constructor() {
     this.onKeyDownBound = (e: KeyboardEvent) => {
+      if (isEditableElement(e.target)) {
+        return;
+      }
       if (PREVENT_SCROLL_CODES.has(e.code)) {
         e.preventDefault();
       }
@@ -83,6 +94,23 @@ export class LocalInputManager {
     return sanitizeInput(mask);
   }
 
+  /**
+   * Combined single-machine local input for online play: lets either Host (P1) or Guest (P2)
+   * use P1 keys (WASD+JKLUI), P2 keys (Arrows+12345), or their primary plugged-in gamepad.
+   */
+  sampleAnyLocal(): FrameInput {
+    const mask =
+      this.sampleKeyboard(P1_KEYS) |
+      this.sampleKeyboard(P2_KEYS) |
+      this.sampleGamepad(0) |
+      this.sampleGamepad(1);
+    return sanitizeInput(mask);
+  }
+
+  clearHeld(): void {
+    this.heldCodes.clear();
+  }
+
   private sampleKeyboard(map: PlayerKeyMap): FrameInput {
     let mask = 0;
     if (this.anyHeld(map.up)) mask |= InputBits.UP;
@@ -99,6 +127,9 @@ export class LocalInputManager {
 
   private sampleGamepad(player: PlayerIndex): FrameInput {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return 0;
+    if (typeof document !== 'undefined' && typeof document.hasFocus === 'function' && !document.hasFocus()) {
+      return 0;
+    }
     const pads = navigator.getGamepads();
     const pad = pads[player];
     if (!pad || !pad.connected) return 0;

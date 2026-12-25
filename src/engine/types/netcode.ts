@@ -10,6 +10,10 @@ export interface InputPacket {
   player: PlayerIndex;
   startFrame: number;
   inputs: FrameInput[];
+  /** Highest contiguous input frame confirmed from the remote peer (for gap-free dynamic redundancy). */
+  ackFrame?: number;
+  /** Local frame advantage (currentFrame - nextUnconfirmedRemoteFrame) for GGPO clock-rift sync. */
+  advantage?: number;
   /** Optional periodic state hash for desync detection */
   checksumFrame?: number;
   checksum?: number;
@@ -53,4 +57,8 @@ export interface RollbackStats {
   predictedFrames: number;
   desyncDetected: boolean;
   localChecksum: number;
+  /** True when simulation is paused at the rollback window cap waiting for remote packets. */
+  stalled?: boolean;
+  /** Estimated local clock lead (+) / lag (-) vs remote peer in frames. */
+  frameRift?: number;
 }
