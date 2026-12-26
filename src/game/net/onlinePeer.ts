@@ -34,10 +34,19 @@ export interface OnlineMatchMeta {
   roomCode: string;
 }
 
+export type LobbySyncMessage =
+  | { type: 'select_open' }
+  | { type: 'select_char'; player: PlayerIndex; cursor: number; fighterId: string; locked: boolean }
+  | { type: 'select_stage'; stageCursor: number }
+  | { type: 'select_back_char' }
+  | { type: 'select_confirm'; p1Id: string; p2Id: string; stageId: string; seed: number }
+  | { type: 'rematch_vote'; ready: boolean };
+
 export type ControlMessage =
   | { type: 'ping'; ts: number }
   | { type: 'pong'; ts: number }
   | { type: 'rematch'; seed: number }
+  | LobbySyncMessage
   | { type: 'bye' };
 
 interface LocalSignalMessage {
@@ -68,6 +77,7 @@ export interface OnlinePeerCallbacks {
   onMatchReady?: (meta: OnlineMatchMeta, transport: INetTransport) => void;
   onRttUpdate?: (rttMs: number) => void;
   onRematch?: (seed: number) => void;
+  onLobbyMessage?: (msg: LobbySyncMessage) => void;
   onDisconnect?: (reason: string) => void;
 }
 
@@ -198,6 +208,7 @@ export class OnlinePeerSession {
   private matchReadyEmitted = false;
   private disconnectEmitted = false;
   private pendingRemoteCandidates: RTCIceCandidateInit[] = [];
+  private pendingControlQueue: ControlMessage[] = [];
   private iceCounts = { host: 0, srflx: 0, relay: 0 };
 
   private readonly callbacks: OnlinePeerCallbacks;
@@ -673,6 +684,11 @@ export class OnlinePeerSession {
     this.sendControl({ type: 'rematch', seed: seed >>> 0 });
   }
 
+  /** Send a synchronized lobby / character-select / rematch-vote message over the reliable control channel. */
+  sendLobbyMessage(msg: LobbySyncMessage): void {
+    this.sendControl(msg);
+  }
+
   /** Gracefully disconnect and release WebRTC / WebSocket / BroadcastChannel resources. */
   close(): void {
     this.generation += 1;
@@ -693,6 +709,7 @@ export class OnlinePeerSession {
     this.transportMode = 'none';
     this.rttMs = null;
     this.pendingRemoteCandidates = [];
+    this.pendingControlQueue = [];
     this.iceCounts = { host: 0, srflx: 0, relay: 0 };
   }
 
@@ -1068,6 +1085,7 @@ export class OnlinePeerSession {
 
   private teardownResources(includeSignalChannel: boolean): void {
     this.clearTimers();
+    this.pendingControlQueue = [];
     if (this.relayTransport) {
       try {
         this.relayTransport.close();
@@ -1211,6 +1229,7 @@ export class OnlinePeerSession {
     this.controlChannel = channel;
     channel.onopen = () => {
       if (this.generation !== gen || this.transportMode === 'relay') return;
+      this.flushPendingControlQueue();
       this.startPingLoop(gen);
     };
     channel.onmessage = (ev: MessageEvent<string>) => {
@@ -1235,6 +1254,15 @@ export class OnlinePeerSession {
       this.callbacks.onRttUpdate?.(this.rttMs);
     } else if (msg.type === 'rematch' && typeof msg.seed === 'number' && Number.isFinite(msg.seed)) {
       this.callbacks.onRematch?.(msg.seed >>> 0);
+    } else if (
+      msg.type === 'select_open' ||
+      msg.type === 'select_char' ||
+      msg.type === 'select_stage' ||
+      msg.type === 'select_back_char' ||
+      msg.type === 'select_confirm' ||
+      msg.type === 'rematch_vote'
+    ) {
+      this.callbacks.onLobbyMessage?.(msg);
     } else if (msg.type === 'bye') {
       this.handleRemoteDisconnect(gen, '对方已离开房间');
     }
@@ -1309,6 +1337,14 @@ export class OnlinePeerSession {
     this.pingTimer = window.setInterval(sendPing, 1200);
   }
 
+  private flushPendingControlQueue(): void {
+    if (this.controlChannel?.readyState !== 'open' || this.pendingControlQueue.length === 0) return;
+    const queued = this.pendingControlQueue.splice(0, this.pendingControlQueue.length);
+    for (const msg of queued) {
+      this.controlChannel.send(JSON.stringify(msg));
+    }
+  }
+
   private sendControl(msg: ControlMessage): void {
     if (this.transportMode === 'relay') {
       this.sendSignal({ type: 'relay_control', msg });
@@ -1316,6 +1352,10 @@ export class OnlinePeerSession {
     }
     if (this.controlChannel?.readyState === 'open') {
       this.controlChannel.send(JSON.stringify(msg));
+      return;
+    }
+    if (this.controlChannel && this.pendingControlQueue.length < 32 && msg.type !== 'ping' && msg.type !== 'pong') {
+      this.pendingControlQueue.push(msg);
     }
   }
 

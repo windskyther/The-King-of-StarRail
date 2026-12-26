@@ -1,9 +1,10 @@
 import { isShortRoomCode, normalizeRoomCode } from '@engine/netcode/pairingCode';
 import type { INetTransport } from '@engine/types/netcode';
-import { FIGHTER_LIST, getFighterDef } from '@game/data/roster';
-import { getStageDef, STAGE_LIST } from '@game/data/stages';
+import { getFighterDef } from '@game/data/roster';
+import { getStageDef } from '@game/data/stages';
 import {
   checkSignalingServerHealth,
+  type LobbySyncMessage,
   normalizeSignalingServerUrl,
   type OnlineConnectionStatus,
   type OnlineMatchMeta,
@@ -14,6 +15,8 @@ import {
 export interface OnlinePairingCallbacks {
   onMatchReady: (meta: OnlineMatchMeta, transport: INetTransport, inputDelay: number) => void;
   onRematch: (seed: number) => void;
+  onLobbyMessage: (msg: LobbySyncMessage) => void;
+  onRequestReselect: () => void;
   onDisconnect: (reason: string) => void;
   onStateChange: () => void;
 }
@@ -52,8 +55,8 @@ export class OnlinePairingOverlay {
 
   private openFlag = false;
   private tab: ModalTab = 'host';
-  private selectedFighterId = FIGHTER_LIST[0]?.id ?? 'firefly';
-  private selectedStageId = STAGE_LIST[0]?.id ?? 'penacony';
+  private selectedFighterId = 'firefly';
+  private selectedStageId = 'penacony';
   private inputDelay = 1;
 
   private serverUrl = readInitialServerUrl();
@@ -65,15 +68,12 @@ export class OnlinePairingOverlay {
   private onlineRoomActive = false;
   private hostRoomCode = '';
   private hostOfferCode = '';
-  private hostEncodedFighterId = '';
-  private hostEncodedStageId = '';
   private hostAnswerDraft = '';
 
   private joinInputDraft = '';
   private guestAnswerCode = '';
-  private guestEncodedFighterId = '';
 
-  private statusText = '选择角色后创建房间或输入 6 位房间号加入';
+  private statusText = '创建房间或输入 6 位房间号加入，连接后将统一进入选人与选舞台界面';
   private statusKind: 'info' | 'ok' | 'warn' | 'err' = 'info';
   private busy = false;
   private rttMs: number | null = null;
@@ -108,6 +108,9 @@ export class OnlinePairingOverlay {
       },
       onRematch: (seed) => {
         this.callbacks.onRematch(seed);
+      },
+      onLobbyMessage: (msg) => {
+        this.callbacks.onLobbyMessage(msg);
       },
       onDisconnect: (reason) => {
         this.connectedMeta = null;
@@ -151,6 +154,21 @@ export class OnlinePairingOverlay {
     this.peer.sendRematch(seed);
   }
 
+  sendLobbyMessage(msg: LobbySyncMessage): void {
+    this.peer.sendLobbyMessage(msg);
+  }
+
+  updateConnectedSelection(p1Id: string, p2Id: string, stageId: string): void {
+    if (!this.connectedMeta) return;
+    this.connectedMeta = {
+      ...this.connectedMeta,
+      p1Id,
+      p2Id,
+      stageId,
+    };
+    if (this.openFlag) this.render();
+  }
+
   /**
    * If opened via an invite link (`?room=ABCDEF` and optional `&server=...`),
    * persist the server URL (if valid), pre-fill the Join tab, and open the modal.
@@ -169,7 +187,7 @@ export class OnlinePairingOverlay {
           this.tab = 'join';
           this.joinInputDraft = room;
           this.statusKind = 'info';
-          this.statusText = `已填入邀请房间号 ${room}，选好角色后点击「加入房间」即可开战`;
+          this.statusText = `已填入邀请房间号 ${room}，点击「加入房间」后将同步进入选人与选舞台界面`;
           this.open(defaultFighterId, defaultStageId);
         }
       }
@@ -185,11 +203,8 @@ export class OnlinePairingOverlay {
     this.onlineRoomActive = false;
     this.hostRoomCode = '';
     this.hostOfferCode = '';
-    this.hostEncodedFighterId = '';
-    this.hostEncodedStageId = '';
     this.hostAnswerDraft = '';
     this.guestAnswerCode = '';
-    this.guestEncodedFighterId = '';
     this.rttMs = null;
     this.busy = false;
     this.statusText = notifyReason ?? '已断开联机';
@@ -364,11 +379,9 @@ export class OnlinePairingOverlay {
 
     const rematchBtn = document.createElement('button');
     rematchBtn.className = 'tool-btn accent';
-    rematchBtn.textContent = '同步重开对局 (R)';
+    rematchBtn.textContent = '重新选人与舞台 (R)';
     rematchBtn.addEventListener('click', () => {
-      const seed = ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 0x57a44a11;
-      this.peer.sendRematch(seed);
-      this.callbacks.onRematch(seed);
+      this.callbacks.onRequestReselect();
       this.close();
     });
 
@@ -414,57 +427,9 @@ export class OnlinePairingOverlay {
     const body = document.createElement('div');
     body.className = 'online-body';
 
-    // Shared picker row
+    // Shared picker row (only input delay — fighters & stage are chosen together AFTER connecting!)
     const picker = document.createElement('div');
     picker.className = 'online-picker-row';
-
-    const fighterGroup = document.createElement('label');
-    fighterGroup.className = 'online-field';
-    const fighterLabel = document.createElement('span');
-    fighterLabel.textContent = '选择你的角色';
-    fighterGroup.appendChild(fighterLabel);
-
-    const fighterSelect = document.createElement('select');
-    fighterSelect.className = 'online-select';
-    fighterSelect.disabled = this.busy;
-    for (const f of FIGHTER_LIST) {
-      const opt = document.createElement('option');
-      opt.value = f.id;
-      opt.textContent = `${f.name} (${f.englishName})`;
-      if (f.id === this.selectedFighterId) opt.selected = true;
-      fighterSelect.appendChild(opt);
-    }
-    fighterSelect.addEventListener('change', () => {
-      this.selectedFighterId = fighterSelect.value;
-      this.notifySelectionChangedIfEncoded();
-    });
-    fighterGroup.appendChild(fighterSelect);
-    picker.appendChild(fighterGroup);
-
-    if (this.tab === 'host') {
-      const stageGroup = document.createElement('label');
-      stageGroup.className = 'online-field';
-      const stageLabel = document.createElement('span');
-      stageLabel.textContent = '选择舞台';
-      stageGroup.appendChild(stageLabel);
-
-      const stageSelect = document.createElement('select');
-      stageSelect.className = 'online-select';
-      stageSelect.disabled = this.busy;
-      for (const s of STAGE_LIST) {
-        const opt = document.createElement('option');
-        opt.value = s.id;
-        opt.textContent = s.name.split(' · ')[0] ?? s.name;
-        if (s.id === this.selectedStageId) opt.selected = true;
-        stageSelect.appendChild(opt);
-      }
-      stageSelect.addEventListener('change', () => {
-        this.selectedStageId = stageSelect.value;
-        this.notifySelectionChangedIfEncoded();
-      });
-      stageGroup.appendChild(stageSelect);
-      picker.appendChild(stageGroup);
-    }
 
     const delayGroup = document.createElement('label');
     delayGroup.className = 'online-field';
@@ -515,10 +480,12 @@ export class OnlinePairingOverlay {
     tips.className = 'online-tips';
     tips.innerHTML = this.serverUrl
       ? `
+        <div>• <strong>连接后再选人选图</strong>：双方建立连接后将自动同步进入角色与舞台选择界面。</div>
         <div>• <strong>跨设备 6 位房间号</strong>：房主创建后报 6 位短码或复制邀请链接，优先 <strong>Trickle ICE P2P 直连</strong>，受限网络自动切 <strong>WebSocket 中继</strong>。</div>
         <div>• <strong>本机双标签页</strong>：同浏览器打开新标签页输 6 位短码同样可连接。</div>
       `
       : `
+        <div>• <strong>连接后再选人选图</strong>：双方建立连接后将自动同步进入角色与舞台选择界面。</div>
         <div>• <strong>跨设备 6 位房间号</strong>：需在上方「联机服务器设置」填入你的免费 Cloudflare Worker 地址（详见 <code>workers/signaling/README.md</code>）。</div>
         <div>• <strong>未配服务器时</strong>：仍可使用 <code>KSR1:...</code> 手动配对码或同浏览器双标签页 6 位短码。</div>
       `;
@@ -626,28 +593,6 @@ export class OnlinePairingOverlay {
     body.appendChild(details);
   }
 
-  private notifySelectionChangedIfEncoded(): void {
-    const hostChanged =
-      this.tab === 'host' &&
-      (this.hostOfferCode || this.onlineRoomActive) &&
-      (this.selectedFighterId !== this.hostEncodedFighterId ||
-        this.selectedStageId !== this.hostEncodedStageId);
-    if (hostChanged) {
-      this.statusKind = 'warn';
-      this.statusText = '角色或舞台已变更，请重新创建房间以同步最新选择';
-      this.updateStatusBanner();
-    } else if (
-      this.tab === 'join' &&
-      this.guestAnswerCode &&
-      this.selectedFighterId !== this.guestEncodedFighterId
-    ) {
-      this.guestAnswerCode = '';
-      this.statusKind = 'warn';
-      this.statusText = '已切换角色，请重新点击「加入房间 / 生成应答码」';
-      this.render();
-    }
-  }
-
   private buildInviteLink(roomCode: string): string {
     const url = new URL(window.location.href);
     url.searchParams.set('room', roomCode);
@@ -681,8 +626,6 @@ export class OnlinePairingOverlay {
           .then(({ roomCode }) => {
             this.onlineRoomActive = true;
             this.hostRoomCode = roomCode;
-            this.hostEncodedFighterId = fighterId;
-            this.hostEncodedStageId = stageId;
           })
           .catch((err: unknown) => {
             this.onlineRoomActive = false;
@@ -772,8 +715,6 @@ export class OnlinePairingOverlay {
         .then(({ roomCode, offerCode }) => {
           this.hostRoomCode = roomCode;
           this.hostOfferCode = offerCode;
-          this.hostEncodedFighterId = fighterId;
-          this.hostEncodedStageId = stageId;
         })
         .catch((err: unknown) => {
           this.statusKind = 'err';
@@ -961,7 +902,6 @@ export class OnlinePairingOverlay {
           .joinWithOffer(raw, fighterId)
           .then(({ answerCode }) => {
             this.guestAnswerCode = answerCode;
-            this.guestEncodedFighterId = fighterId;
           })
           .catch((err: unknown) => {
             this.statusKind = 'err';

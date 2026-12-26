@@ -759,8 +759,8 @@ export class CanvasRenderer {
     ctx.save();
     ctx.translate(sx + shakeX, sy + bobY);
 
-    if (fighter.invincibleFrames > 0 && fighter.actionFrame % 4 < 2) {
-      ctx.globalAlpha = 0.65;
+    if (fighter.invincibleFrames > 0) {
+      ctx.globalAlpha = 0.5;
     }
 
     // Enhanced Install Aura (Firefly Complete Combustion crimson vs Aglaea Supreme Stance radiant gold!)

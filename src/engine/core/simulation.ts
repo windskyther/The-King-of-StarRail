@@ -29,6 +29,7 @@ import {
   COMBO_SCALING_MIN_PCT,
   COMBO_SCALING_STEP_PCT,
   COYOTE_TIME_FRAMES,
+  DASH_INVINCIBLE_FRAMES,
   DROP_THROUGH_FRAMES,
   GROUND_FRICTION,
   JUMP_SQUAT_FRAMES,
@@ -53,9 +54,8 @@ import {
   VARIABLE_JUMP_CUT_MULT,
   WAKEUP_FRAMES,
   WAKEUP_INVINCIBLE_FRAMES,
-  WEAKNESS_BREAK_BONUS_DAMAGE,
+  WEAKNESS_BREAK_BONUS_HP_PCT,
   WEAKNESS_BREAK_HITSTOP,
-  WEAKNESS_BREAK_STUN_FRAMES,
 } from './constants';
 import {
   consumeBufferedMove,
@@ -227,10 +227,10 @@ function triggerPuppetSwap(
   puppet.hasHitCurrentAction = false;
 
   // Trigger Aglaea's 4f Golden Thread Swap animation (`heavy`).
-  startMove(state, fighter, def, 'heavy', events);
+  startMove(state, fighter, def, 'heavy', events, stage);
 
   // Immediately evaluate Golden Lightning Thread line-pierce hit against opponent!
-  if (opponent.invincibleFrames <= 0) {
+  if (!isDefenderUntargetable(opponent)) {
     const minX = Math.min(puppet.swapFromX, puppet.swapToX) - toFixed(10);
     const maxX = Math.max(puppet.swapFromX, puppet.swapToX) + toFixed(10);
     const minY = Math.min(puppet.swapFromY, puppet.swapToY) - toFixed(24);
@@ -444,6 +444,7 @@ function startMove(
   def: FighterDef,
   moveId: MoveId,
   events: SimEvent[],
+  stage?: StageDef,
 ): boolean {
   const move = def.moves[moveId];
   if (!move || !canExecuteMove(fighter, move)) {
@@ -476,6 +477,11 @@ function startMove(
 
   if (move.enhancedInstallFrames && move.enhancedInstallFrames > 0) {
     fighter.enhancedFrames = move.enhancedInstallFrames;
+  }
+
+  // Auto-summon Garmentmaker near Aglaea if absent when casting Ultimate (no teleport to enemy).
+  if (def.hasPuppet && fighter.puppet && moveId === 'ultimate' && !fighter.puppet.active) {
+    summonPuppetNearFighter(fighter, 74, stage);
   }
 
   // Puppet-master hook: during Supreme Stance, normal attacks trigger Garmentmaker to attack in place (no teleport).
@@ -513,6 +519,14 @@ function startMove(
     enhanced: fighter.enhancedFrames > 0,
   });
   return true;
+}
+
+function applyPuppetDamageReduction(defender: FighterState, rawDamage: number): number {
+  if (rawDamage <= 0) return 0;
+  if (defender.puppet?.active && defender.puppet.hp > 0) {
+    return Math.max(1, Math.trunc((rawDamage * 90) / 100));
+  }
+  return rawDamage;
 }
 
 function addFighterEnergy(fighter: FighterState, amount: number): void {
@@ -556,6 +570,7 @@ function triggerAirDash(
   fighter.facing = dir;
   fighter.action = 'dash_f';
   fighter.actionFrame = 0;
+  fighter.invincibleFrames = Math.max(fighter.invincibleFrames, DASH_INVINCIBLE_FRAMES);
   fighter.vy = 0;
   fighter.vx = dir * def.dashSpeedF;
   events.push({
@@ -706,16 +721,20 @@ function stepFighterBehavior(
     }
 
     case 'knockdown': {
-      fighter.stunFrames -= 1;
-      // Quick tech wakeup if player taps UP or DASH after first 10 frames!
+      if (fighter.grounded) {
+        fighter.stunFrames -= 1;
+      }
+      // Weakness Break causes a forced knockdown (no quick-tech wakeup allowed).
+      const canTech = fighter.toughness > 0;
       const techPressed =
+        canTech &&
         fighter.actionFrame >= 10 &&
         (isJustPressed(fighter, InputBits.UP) || isJustPressed(fighter, InputBits.DASH));
       if ((fighter.stunFrames <= 0 || techPressed) && fighter.grounded) {
         fighter.action = 'wakeup';
         fighter.actionFrame = 0;
         fighter.stunFrames = WAKEUP_FRAMES;
-        fighter.invincibleFrames = WAKEUP_INVINCIBLE_FRAMES;
+        fighter.invincibleFrames = WAKEUP_FRAMES + WAKEUP_INVINCIBLE_FRAMES;
       }
       return;
     }
@@ -787,7 +806,7 @@ function stepFighterBehavior(
         const rawNext = fighter.bufferedMove;
         const nextMove: MoveId =
           rawNext === 'light_2' || rawNext === 'light_3' ? 'light_1' : rawNext;
-        if (startMove(state, fighter, def, nextMove, events)) {
+        if (startMove(state, fighter, def, nextMove, events, stage)) {
           consumeBufferedMove(fighter);
           return;
         }
@@ -975,7 +994,7 @@ function stepFighterBehavior(
           : (move.cancelWindowStart ?? 1);
 
         if ((isLightChain || didConnect) && fighter.actionFrame >= minCancelFrame) {
-          if (startMove(state, fighter, def, cancelTarget, events)) {
+          if (startMove(state, fighter, def, cancelTarget, events, stage)) {
             consumeBufferedMove(fighter);
             return;
           }
@@ -1045,7 +1064,7 @@ function stepFighterBehavior(
       // 4. Buffered aerial attack!
       if (fighter.bufferedMove) {
         const airMove = fighter.bufferedMove;
-        if (startMove(state, fighter, def, airMove, events)) {
+        if (startMove(state, fighter, def, airMove, events, stage)) {
           consumeBufferedMove(fighter);
           return;
         }
@@ -1101,7 +1120,7 @@ function stepFighterBehavior(
           fighter.bufferedMove === 'light_2' || fighter.bufferedMove === 'light_3'
             ? 'light_1'
             : fighter.bufferedMove;
-        if (startMove(state, fighter, def, moveId, events)) {
+        if (startMove(state, fighter, def, moveId, events, stage)) {
           consumeBufferedMove(fighter);
           return;
         }
@@ -1118,6 +1137,7 @@ function stepFighterBehavior(
         fighter.facing = dashDir;
         fighter.action = 'dash_f';
         fighter.actionFrame = 0;
+        fighter.invincibleFrames = Math.max(fighter.invincibleFrames, DASH_INVINCIBLE_FRAMES);
         fighter.vx = def.dashSpeedF * dashDir;
         events.push({
           type: 'dash',
@@ -1177,7 +1197,7 @@ function stepFighterBehavior(
       fighter.heavyHoldFrames = 0;
 
       if (fighter.bufferedMove === 'ultimate') {
-        if (startMove(state, fighter, def, 'ultimate', events)) {
+        if (startMove(state, fighter, def, 'ultimate', events, stage)) {
           consumeBufferedMove(fighter);
           return;
         }
@@ -1296,7 +1316,7 @@ function stepFighterBehavior(
           (fighter.bufferedMove === 'light_2' || fighter.bufferedMove === 'light_3') && !isValidLink
             ? 'light_1'
             : fighter.bufferedMove;
-        if (startMove(state, fighter, def, moveId, events)) {
+        if (startMove(state, fighter, def, moveId, events, stage)) {
           consumeBufferedMove(fighter);
           return;
         }
@@ -1326,6 +1346,7 @@ function stepFighterBehavior(
         fighter.facing = dashDir;
         fighter.action = 'dash_f';
         fighter.actionFrame = 0;
+        fighter.invincibleFrames = Math.max(fighter.invincibleFrames, DASH_INVINCIBLE_FRAMES);
         fighter.vx = def.dashSpeedF * dashDir;
         events.push({
           type: 'dash',
@@ -1640,7 +1661,15 @@ function stepProjectiles(state: GameState, stage: StageDef | undefined): void {
   state.projectiles = remaining;
 }
 
+function isDefenderUntargetable(defender: FighterState): boolean {
+  return (
+    defender.invincibleFrames > 0 ||
+    (defender.action === 'knockdown' && defender.toughness === 0)
+  );
+}
+
 function isPassThroughActive(f: FighterState, def: FighterDef): boolean {
+  if (f.action === 'dash_f' || f.action === 'dash_b') return true;
   if (!def.hasIaijutsu || f.action !== 'attack' || !f.currentMove) return false;
   if (f.currentMove === 'heavy' && f.actionFrame >= 10 && f.actionFrame <= 20) return true;
   if (f.currentMove === 'skill' && f.actionFrame >= 5 && f.actionFrame <= 15) return true;
@@ -1656,6 +1685,13 @@ function detonateSakuraMark(
   events: SimEvent[],
 ): void {
   if (defender.sakuraMarkTimer <= 0 || defender.action === 'ko') return;
+  if (defender.invincibleFrames > 0) {
+    defender.sakuraMarkTimer = 0;
+    defender.sakuraMarkOwner = -1;
+    defender.sakuraMarkAutoDetonate = false;
+    defender.sakuraMarkDouble = false;
+    return;
+  }
   const isDouble = defender.sakuraMarkDouble;
   defender.sakuraMarkTimer = 0;
   defender.sakuraMarkOwner = -1;
@@ -1663,7 +1699,8 @@ function detonateSakuraMark(
   defender.sakuraMarkDouble = false;
   defender.sakuraDetonateAnimFrames = animFrames(4); // Exact 4f @ 12 FPS explosion!
 
-  const dmg = isDouble ? 112 : 64;
+  const rawDmg = isDouble ? 112 : 64;
+  const dmg = applyPuppetDamageReduction(defender, rawDmg);
   const tough = isDouble ? 26 : 16;
   defender.hp = Math.max(0, defender.hp - dmg);
   defender.comboCount += 1;
@@ -1678,16 +1715,17 @@ function detonateSakuraMark(
 
   const pushDir: 1 | -1 = defender.x >= attacker.x ? 1 : -1;
   defender.vx = pushDir * (isDouble ? toFixed(5.8) : toFixed(3.6));
+  const inForcedBreakKnockdown = defender.action === 'knockdown' && defender.toughness === 0;
   if (isDouble) {
     defender.vy = toFixed(4.8);
     defender.grounded = false;
     defender.standingPlatformId = null;
-    if (!brokeNow) {
+    if (!brokeNow && !inForcedBreakKnockdown) {
       defender.action = 'knockdown';
       defender.actionFrame = 0;
       defender.stunFrames = KNOCKDOWN_FRAMES;
     }
-  } else if (defender.action !== 'weakness_broken') {
+  } else if (defender.action !== 'weakness_broken' && !inForcedBreakKnockdown) {
     defender.action = 'hitstun';
     defender.actionFrame = 0;
     defender.stunFrames = Math.max(defender.stunFrames, 20);
@@ -1745,7 +1783,7 @@ function applyPendingHits(
     const attacker = state.fighters[hit.attackerIdx];
     const defender = state.fighters[hit.defenderIdx];
 
-    if (defender.invincibleFrames > 0 || defender.action === 'ko') {
+    if (isDefenderUntargetable(defender) || defender.action === 'ko') {
       continue;
     }
 
@@ -1806,9 +1844,15 @@ function applyPendingHits(
     }
 
     if (blocked) {
-      const appliedChip = Math.min(hit.chipDamage, Math.max(0, defender.hp - 1));
+      const rawChip = Math.min(hit.chipDamage, Math.max(0, defender.hp - 1));
+      const appliedChip =
+        rawChip > 0
+          ? Math.min(applyPuppetDamageReduction(defender, rawChip), Math.max(0, defender.hp - 1))
+          : 0;
       defender.hp -= appliedChip;
-      defender.toughness = Math.max(0, defender.toughness - hit.guardToughnessDamage);
+      const blockedToughnessLoss =
+        hit.toughnessDamage > 0 ? Math.max(1, Math.trunc((hit.toughnessDamage * 20) / 100)) : 0;
+      defender.toughness = Math.max(0, defender.toughness - blockedToughnessLoss);
       defender.toughnessRegenCooldown = TOUGHNESS_REGEN_DELAY;
 
       addFighterEnergy(attacker, hit.energyGainOnBlock);
@@ -1845,7 +1889,8 @@ function applyPendingHits(
         COMBO_SCALING_MIN_PCT,
         100 - comboIdx * COMBO_SCALING_STEP_PCT,
       );
-      const scaledDamage = Math.max(1, Math.trunc((hit.damage * scalePct) / 100));
+      const baseScaledDamage = Math.max(1, Math.trunc((hit.damage * scalePct) / 100));
+      const scaledDamage = applyPuppetDamageReduction(defender, baseScaledDamage);
 
       defender.hp = Math.max(0, defender.hp - scaledDamage);
       defender.comboCount += 1;
@@ -1969,19 +2014,13 @@ function triggerWeaknessBreak(
   events: SimEvent[],
 ): void {
   nextUint32(state);
-  const bonus = Math.max(
-    35,
-    Math.trunc(
-      (WEAKNESS_BREAK_BONUS_DAMAGE *
-        Math.max(COMBO_SCALING_MIN_PCT, 100 - defender.comboCount * 8)) /
-        100,
-    ),
-  );
+  const rawBonus = Math.max(1, Math.trunc((defender.maxHp * WEAKNESS_BREAK_BONUS_HP_PCT) / 100));
+  const bonus = applyPuppetDamageReduction(defender, rawBonus);
   defender.hp = Math.max(0, defender.hp - bonus);
   defender.comboDamage += bonus;
-  defender.action = 'weakness_broken';
+  defender.action = 'knockdown';
   defender.actionFrame = 0;
-  defender.stunFrames = WEAKNESS_BREAK_STUN_FRAMES;
+  defender.stunFrames = KNOCKDOWN_FRAMES;
   defender.grounded = false;
   defender.standingPlatformId = null;
   defender.vx = (defender.x >= attacker.x ? 1 : -1) * toFixed(3.8);
@@ -2124,7 +2163,7 @@ function resolveCombatHits(
       }
     }
 
-    if (defender.invincibleFrames > 0) {
+    if (isDefenderUntargetable(defender)) {
       continue;
     }
 
@@ -2223,7 +2262,7 @@ function resolveCombatHits(
       }
     }
 
-    if (defender.invincibleFrames > 0) continue;
+    if (isDefenderUntargetable(defender)) continue;
 
     const hurtbox = getFighterHurtbox(defender, defs[defenderIdx]);
     if (aabbIntersects(pBox, hurtbox)) {
@@ -2356,7 +2395,7 @@ function resolveCombatHits(
       continue;
     }
 
-    if (defender.invincibleFrames > 0) continue;
+    if (isDefenderUntargetable(defender)) continue;
 
     const hurtbox = getFighterHurtbox(defender, defs[defenderIdx]);
     if (aabbIntersects(pBox, hurtbox)) {
@@ -2649,9 +2688,11 @@ export function stepSimulation(
       } else if (state.pendingRoundWinner === 1 && f1.grounded && f1.action === 'idle') {
         enterVictoryPose(f1);
       }
-      resolvePushboxes(f0, def0, f1, def1, stage);
-      if (f0.grounded && f0.standingPlatformId === null) f0.y = getStageGroundY(stage, f0.x);
-      if (f1.grounded && f1.standingPlatformId === null) f1.y = getStageGroundY(stage, f1.x);
+      if (!isPassThroughActive(f0, def0) && !isPassThroughActive(f1, def1)) {
+        resolvePushboxes(f0, def0, f1, def1, stage);
+        if (f0.grounded && f0.standingPlatformId === null) f0.y = getStageGroundY(stage, f0.x);
+        if (f1.grounded && f1.standingPlatformId === null) f1.y = getStageGroundY(stage, f1.x);
+      }
     }
 
     if (state.phaseTimer <= 0) {

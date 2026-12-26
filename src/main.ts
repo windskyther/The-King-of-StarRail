@@ -1,8 +1,10 @@
 import './style.css';
 
 import { SynthAudio } from '@audio/synthAudio';
+import type { INetTransport } from '@engine/types/netcode';
 import { getFighterDef } from '@game/data/roster';
 import { getStageDef, STAGE_LIST } from '@game/data/stages';
+import type { OnlineMatchMeta } from '@game/net/onlinePeer';
 import { GameSession, type PlayMode } from '@game/session/gameSession';
 import { LocalInputManager } from '@input/keyboardInput';
 import { CanvasRenderer } from '@render/canvasRenderer';
@@ -58,6 +60,124 @@ function bootstrap(): void {
   });
   const reopenHint = workbench.hydrateFromStorage();
 
+  // Synchronized online session state: connect -> select -> fight -> mutual rematch -> re-select!
+  type OnlineFlowPhase = 'none' | 'select' | 'fighting' | 'rematch';
+  let activeOnlineConn: {
+    meta: OnlineMatchMeta;
+    transport: INetTransport;
+    inputDelay: number;
+  } | null = null;
+  let onlinePhase: OnlineFlowPhase = 'none';
+  let localRematchReady = false;
+  let remoteRematchReady = false;
+  let rematchBarEl: HTMLDivElement | null = null;
+
+  const hideRematchBar = () => {
+    if (rematchBarEl) {
+      rematchBarEl.remove();
+      rematchBarEl = null;
+    }
+  };
+
+  const renderRematchBar = () => {
+    if (
+      onlinePhase !== 'rematch' ||
+      !activeOnlineConn ||
+      onlineModal.isOpen() ||
+      versusSelect.isOpen()
+    ) {
+      hideRematchBar();
+      return;
+    }
+    const me = activeOnlineConn.meta.localPlayer;
+    const p1Ready = me === 0 ? localRematchReady : remoteRematchReady;
+    const p2Ready = me === 1 ? localRematchReady : remoteRematchReady;
+
+    if (!rematchBarEl) {
+      rematchBarEl = document.createElement('div');
+      rematchBarEl.className = 'online-rematch-bar';
+      overlayRoot.appendChild(rematchBarEl);
+    }
+
+    rematchBarEl.innerHTML = `
+      <div class="online-rematch-status">
+        <span class="online-rematch-pill ${p1Ready ? 'ready' : ''}">P1 ${p1Ready ? '已准备 ✓' : '等待中'}</span>
+        <span class="online-rematch-pill ${p2Ready ? 'ready' : ''}">P2 ${p2Ready ? '已准备 ✓' : '等待中'}</span>
+      </div>
+      <div class="online-rematch-actions">
+        <button class="tool-btn accent" id="btn-online-rematch" ${localRematchReady ? 'disabled' : ''}>
+          ${localRematchReady ? '已同意 · 等待对手...' : '再来一局（重选角色与舞台） [R]'}
+        </button>
+        <button class="tool-btn online-danger" id="btn-online-leave">退出联机</button>
+      </div>
+    `;
+    rematchBarEl.querySelector('#btn-online-rematch')?.addEventListener('click', () => {
+      requestOnlineRematchVote();
+    });
+    rematchBarEl.querySelector('#btn-online-leave')?.addEventListener('click', () => {
+      onlineModal.disconnect('已主动退出联机');
+    });
+  };
+
+  const enterOnlineSelect = () => {
+    if (!activeOnlineConn) return;
+    hideRematchBar();
+    localRematchReady = false;
+    remoteRematchReady = false;
+    onlinePhase = 'select';
+    input.clearHeld();
+    if (onlineModal.isOpen()) {
+      onlineModal.close();
+    }
+    versusSelect.openOnline(
+      activeOnlineConn.meta.localPlayer,
+      session.getP1Id(),
+      session.getP2Id(),
+      session.getStageId(),
+    );
+    updateToolbarState();
+  };
+
+  const requestOnlineRematchVote = () => {
+    if (!activeOnlineConn || onlinePhase !== 'rematch' || localRematchReady) return;
+    audio.playUiConfirm();
+    localRematchReady = true;
+    onlineModal.sendLobbyMessage({ type: 'rematch_vote', ready: true });
+    if (remoteRematchReady) {
+      enterOnlineSelect();
+    } else {
+      renderRematchBar();
+    }
+  };
+
+  const startOnlineBattle = (p1Id: string, p2Id: string, stageId: string, seed: number) => {
+    if (!activeOnlineConn) return;
+    hideRematchBar();
+    localRematchReady = false;
+    remoteRematchReady = false;
+    onlinePhase = 'fighting';
+    activeOnlineConn.meta = {
+      ...activeOnlineConn.meta,
+      p1Id,
+      p2Id,
+      stageId,
+      seed,
+    };
+    onlineModal.updateConnectedSelection(p1Id, p2Id, stageId);
+    input.clearHeld();
+    session.startOnlineMatch({
+      localPlayer: activeOnlineConn.meta.localPlayer,
+      p1Id,
+      p2Id,
+      stageId,
+      seed,
+      transport: activeOnlineConn.transport,
+      inputDelay: activeOnlineConn.inputDelay,
+    });
+    syncRendererReset();
+    updateToolbarState();
+  };
+
   const versusSelect = new VersusSelectOverlay(overlayRoot, renderer.sprites, audio, {
     onConfirm: (p1Id, p2Id, stageId) => {
       audio.unlock();
@@ -71,35 +191,60 @@ function bootstrap(): void {
     },
     onClose: () => {
       updateToolbarState();
+      renderRematchBar();
+    },
+    onOnlineMessage: (msg) => {
+      onlineModal.sendLobbyMessage(msg);
+    },
+    onOnlineConfirm: (p1Id, p2Id, stageId, seed) => {
+      audio.unlock();
+      startOnlineBattle(p1Id, p2Id, stageId, seed);
+    },
+    onOnlineCancel: () => {
+      onlineModal.disconnect('已退出联机房间');
     },
   });
 
   const onlineModal = new OnlinePairingOverlay(overlayRoot, {
     onMatchReady: (meta, transport, inputDelay) => {
       audio.unlock();
+      activeOnlineConn = { meta, transport, inputDelay };
+      enterOnlineSelect();
+    },
+    onRematch: () => {
+      audio.unlock();
+      if (activeOnlineConn) {
+        enterOnlineSelect();
+      }
+    },
+    onLobbyMessage: (msg) => {
+      if (msg.type === 'select_open') {
+        enterOnlineSelect();
+      } else if (msg.type === 'rematch_vote') {
+        remoteRematchReady = msg.ready;
+        if (onlinePhase === 'rematch' && localRematchReady && remoteRematchReady) {
+          enterOnlineSelect();
+        } else {
+          renderRematchBar();
+        }
+      } else {
+        versusSelect.applyRemoteMessage(msg);
+      }
+    },
+    onRequestReselect: () => {
+      if (!activeOnlineConn) return;
+      onlineModal.sendLobbyMessage({ type: 'select_open' });
+      enterOnlineSelect();
+    },
+    onDisconnect: () => {
+      activeOnlineConn = null;
+      onlinePhase = 'none';
+      localRematchReady = false;
+      remoteRematchReady = false;
+      hideRematchBar();
       if (versusSelect.isOpen()) {
         versusSelect.close();
       }
-      input.clearHeld();
-      session.startOnlineMatch({
-        localPlayer: meta.localPlayer,
-        p1Id: meta.p1Id,
-        p2Id: meta.p2Id,
-        stageId: meta.stageId,
-        seed: meta.seed,
-        transport,
-        inputDelay,
-      });
-      syncRendererReset();
-      updateToolbarState();
-    },
-    onRematch: (seed) => {
-      audio.unlock();
-      session.restartOnlineMatch(seed);
-      syncRendererReset();
-      updateToolbarState();
-    },
-    onDisconnect: () => {
       if (session.getMode() === 'online') {
         session.leaveOnlineMatch('2p');
         syncRendererReset();
@@ -108,6 +253,7 @@ function bootstrap(): void {
     },
     onStateChange: () => {
       updateToolbarState();
+      renderRematchBar();
     },
   });
 
@@ -166,6 +312,15 @@ function bootstrap(): void {
 
   const toggleSelectModal = () => {
     audio.unlock();
+    if (activeOnlineConn && onlineModal.isConnected()) {
+      if (onlinePhase === 'rematch') {
+        requestOnlineRematchVote();
+      } else if (onlinePhase === 'fighting') {
+        onlineModal.sendLobbyMessage({ type: 'select_open' });
+        enterOnlineSelect();
+      }
+      return;
+    }
     if (onlineModal.isOpen()) {
       onlineModal.close();
     }
@@ -251,13 +406,16 @@ function bootstrap(): void {
 
   btnRestart.addEventListener('click', () => {
     audio.unlock();
-    if (session.getMode() === 'online' && onlineModal.isConnected()) {
-      const seed = ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 0x57a44a11;
-      onlineModal.sendRematch(seed);
-      session.restartOnlineMatch(seed);
-    } else {
-      session.reset();
+    if (activeOnlineConn && onlineModal.isConnected()) {
+      if (onlinePhase === 'rematch') {
+        requestOnlineRematchVote();
+      } else {
+        onlineModal.sendLobbyMessage({ type: 'select_open' });
+        enterOnlineSelect();
+      }
+      return;
     }
+    session.reset();
     syncRendererReset();
   });
 
@@ -296,13 +454,16 @@ function bootstrap(): void {
       renderer.showDebug = !renderer.showDebug;
       updateToolbarState();
     } else if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !versusSelect.isOpen()) {
-      if (session.getMode() === 'online' && onlineModal.isConnected()) {
-        const seed = ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 0x57a44a11;
-        onlineModal.sendRematch(seed);
-        session.restartOnlineMatch(seed);
-      } else {
-        session.reset();
+      if (activeOnlineConn && onlineModal.isConnected()) {
+        if (onlinePhase === 'rematch') {
+          requestOnlineRematchVote();
+        } else {
+          onlineModal.sendLobbyMessage({ type: 'select_open' });
+          enterOnlineSelect();
+        }
+        return;
       }
+      session.reset();
       syncRendererReset();
     } else if (e.code === 'KeyM' && !e.ctrlKey && !e.metaKey && !versusSelect.isOpen()) {
       audio.setMuted(!audio.isMuted());
@@ -332,7 +493,12 @@ function bootstrap(): void {
   // 6-char room codes across two tabs of the same browser window, where rAF pauses in hidden tabs
   // while active WebRTC connections remain exempt from 1 Hz background timer throttling).
   window.setInterval(() => {
-    if (!document.hidden || session.getMode() !== 'online' || !onlineModal.isConnected()) {
+    if (
+      !document.hidden ||
+      onlinePhase !== 'fighting' ||
+      session.getMode() !== 'online' ||
+      !onlineModal.isConnected()
+    ) {
       return;
     }
     const now = performance.now();
@@ -366,8 +532,19 @@ function bootstrap(): void {
     }
 
     if (versusSelect.isOpen()) {
+      // Drain stale previous-match packets while picking characters (stop before stage confirm!).
+      if (
+        onlinePhase === 'select' &&
+        activeOnlineConn &&
+        versusSelect.getPhase() === 'character'
+      ) {
+        activeOnlineConn.transport.poll();
+      }
       versusSelect.updateAndRender(deltaMs);
-    } else if (!onlineModal.isOpen() || session.getMode() === 'online') {
+    } else if (
+      onlinePhase !== 'select' &&
+      (!onlineModal.isOpen() || session.getMode() === 'online')
+    ) {
       const activeStage = getStageDef(session.getStageId());
       const isOnline = session.getMode() === 'online';
       session.update(
@@ -389,6 +566,11 @@ function bootstrap(): void {
           audio.handleEvents(events);
         },
       );
+      if (onlinePhase === 'fighting' && session.getState().phase === 'match_over') {
+        onlinePhase = 'rematch';
+        localRematchReady = false;
+        renderRematchBar();
+      }
     }
 
     const state = session.getState();

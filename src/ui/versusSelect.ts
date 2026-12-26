@@ -4,7 +4,9 @@ import type { ElementType, FighterDef, PathType } from '@engine/types/fighter';
 import type { StageDef } from '@engine/types/stage';
 import { FIGHTER_LIST } from '@game/data/roster';
 import { STAGE_LIST } from '@game/data/stages';
+import type { LobbySyncMessage } from '@game/net/onlinePeer';
 import type { PlayMode } from '@game/session/gameSession';
+import type { PlayerIndex } from '@engine/types/state';
 import type { SpriteRegistry } from '@render/spriteRegistry';
 import { keyIconHtml } from './keyPrompt';
 
@@ -35,6 +37,9 @@ interface StageSlot {
 export interface VersusSelectCallbacks {
   onConfirm: (p1Id: string, p2Id: string, stageId: string) => void;
   onClose: () => void;
+  onOnlineMessage?: (msg: LobbySyncMessage) => void;
+  onOnlineConfirm?: (p1Id: string, p2Id: string, stageId: string, seed: number) => void;
+  onOnlineCancel?: () => void;
 }
 
 const ELEMENT_LABEL: Record<ElementType, { text: string; color: string }> = {
@@ -113,6 +118,7 @@ export class VersusSelectOverlay {
   private openState = false;
   private phase: SelectPhase = 'character';
   private mode: PlayMode = '2p';
+  private onlineLocalPlayer: PlayerIndex | null = null;
 
   private rosterSlots: RosterSlot[] = [];
   private stageSlots: StageSlot[] = [];
@@ -200,10 +206,15 @@ export class VersusSelectOverlay {
     return this.openState;
   }
 
+  getPhase(): SelectPhase {
+    return this.phase;
+  }
+
   open(currentP1Id: string, currentP2Id: string, currentStageId: string, mode: PlayMode): void {
     this.openState = true;
     this.phase = 'character';
     this.mode = mode;
+    this.onlineLocalPlayer = null;
     this.p1Locked = false;
     this.p2Locked = false;
     this.p1LockFlashTick = 0;
@@ -222,16 +233,106 @@ export class VersusSelectOverlay {
     this.render();
   }
 
+  /**
+   * Open synchronized online Character & Stage Select.
+   * Both peers control only their own character slot; once both lock in, Host picks the stage.
+   */
+  openOnline(
+    localPlayer: PlayerIndex,
+    defaultP1Id: string,
+    defaultP2Id: string,
+    defaultStageId: string,
+  ): void {
+    this.openState = true;
+    this.phase = 'character';
+    this.mode = 'online';
+    this.onlineLocalPlayer = localPlayer;
+    this.p1Locked = false;
+    this.p2Locked = false;
+    this.p1LockFlashTick = 0;
+    this.p2LockFlashTick = 0;
+
+    const i1 = this.rosterSlots.findIndex((s) => s.kind === 'fighter' && s.id === defaultP1Id);
+    const i2 = this.rosterSlots.findIndex((s) => s.kind === 'fighter' && s.id === defaultP2Id);
+    this.p1Cursor = i1 >= 0 ? i1 : 0;
+    this.p2Cursor = i2 >= 0 ? i2 : Math.min(1, FIGHTER_LIST.length - 1);
+    this.p1FighterId = this.rosterSlots[this.p1Cursor]?.id ?? FIGHTER_LIST[0]!.id;
+    this.p2FighterId = this.rosterSlots[this.p2Cursor]?.id ?? FIGHTER_LIST[1]!.id;
+
+    const si = this.stageSlots.findIndex((s) => s.kind === 'stage' && s.id === defaultStageId);
+    this.stageCursor = si >= 0 ? si : 0;
+
+    this.render();
+  }
+
+  /** Apply a synchronized lobby select event received from the remote peer. */
+  applyRemoteMessage(msg: LobbySyncMessage): void {
+    if (this.mode !== 'online' || !this.openState) return;
+    if (msg.type === 'select_char') {
+      const safeCursor = Math.max(0, Math.min(this.rosterSlots.length - 1, msg.cursor));
+      if (msg.player === 0) {
+        this.p1Cursor = safeCursor;
+        this.p1FighterId = msg.fighterId;
+        this.p1Locked = msg.locked;
+        if (msg.locked) this.p1LockFlashTick = 0;
+      } else {
+        this.p2Cursor = safeCursor;
+        this.p2FighterId = msg.fighterId;
+        this.p2Locked = msg.locked;
+        if (msg.locked) this.p2LockFlashTick = 0;
+      }
+      if (this.p1Locked && this.p2Locked) {
+        this.phase = 'stage';
+        this.audio.playUiConfirm();
+      } else {
+        this.audio.playUiMove();
+      }
+      this.render();
+    } else if (msg.type === 'select_stage') {
+      this.stageCursor = Math.max(0, Math.min(this.stageSlots.length - 1, msg.stageCursor));
+      this.audio.playUiMove();
+      this.render();
+    } else if (msg.type === 'select_back_char') {
+      this.phase = 'character';
+      this.p1Locked = false;
+      this.p2Locked = false;
+      this.audio.playUiCancel();
+      this.render();
+    } else if (msg.type === 'select_confirm') {
+      this.audio.playUiFight();
+      this.openState = false;
+      this.p1Canvas = null;
+      this.p2Canvas = null;
+      this.root.innerHTML = '';
+      this.callbacks.onOnlineConfirm?.(msg.p1Id, msg.p2Id, msg.stageId, msg.seed >>> 0);
+    }
+  }
+
   close(): void {
     if (!this.openState) return;
     this.openState = false;
+    this.onlineLocalPlayer = null;
     this.p1Canvas = null;
     this.p2Canvas = null;
     this.root.innerHTML = '';
     this.callbacks.onClose();
   }
 
+  private emitOnlineCharState(player: 0 | 1): void {
+    if (this.mode !== 'online') return;
+    this.callbacks.onOnlineMessage?.({
+      type: 'select_char',
+      player,
+      cursor: player === 0 ? this.p1Cursor : this.p2Cursor,
+      fighterId: player === 0 ? this.p1FighterId : this.p2FighterId,
+      locked: player === 0 ? this.p1Locked : this.p2Locked,
+    });
+  }
+
   private getActiveMouseSlot(): 0 | 1 {
+    if (this.mode === 'online' && this.onlineLocalPlayer !== null) {
+      return this.onlineLocalPlayer;
+    }
     if (!this.p1Locked) return 0;
     return 1;
   }
@@ -277,10 +378,14 @@ export class VersusSelectOverlay {
       if (slot?.kind === 'fighter') this.p2FighterId = slot.id;
     }
     this.audio.playUiMove();
+    if (this.mode === 'online' && player === this.onlineLocalPlayer) {
+      this.emitOnlineCharState(player);
+    }
     this.render();
   }
 
   private lockPlayer(player: 0 | 1): void {
+    if (this.mode === 'online' && player !== this.onlineLocalPlayer) return;
     const cursor = player === 0 ? this.p1Cursor : this.p2Cursor;
     const chosen = this.pickFighterForCursor(cursor);
     if (!chosen) {
@@ -306,29 +411,49 @@ export class VersusSelectOverlay {
     if (this.p1Locked && this.p2Locked) {
       this.phase = 'stage';
     }
+    if (this.mode === 'online' && player === this.onlineLocalPlayer) {
+      this.emitOnlineCharState(player);
+    }
     this.render();
   }
 
   private unlockPlayer(player: 0 | 1): void {
+    if (this.mode === 'online' && player !== this.onlineLocalPlayer) return;
     if (player === 0 && this.p1Locked) {
       this.p1Locked = false;
       this.audio.playUiCancel();
+      if (this.mode === 'online') this.emitOnlineCharState(0);
       this.render();
     } else if (player === 1 && this.p2Locked) {
       this.p2Locked = false;
       this.audio.playUiCancel();
+      if (this.mode === 'online') this.emitOnlineCharState(1);
       this.render();
     }
   }
 
   private moveStageCursor(delta: number): void {
+    if (this.mode === 'online' && this.onlineLocalPlayer !== 0) return;
     const len = this.stageSlots.length;
     this.stageCursor = (this.stageCursor + delta + len) % len;
     this.audio.playUiMove();
+    if (this.mode === 'online') {
+      this.callbacks.onOnlineMessage?.({ type: 'select_stage', stageCursor: this.stageCursor });
+    }
+    this.render();
+  }
+
+  private backToCharacterPhaseOnline(): void {
+    this.phase = 'character';
+    this.p1Locked = false;
+    this.p2Locked = false;
+    this.audio.playUiCancel();
+    this.callbacks.onOnlineMessage?.({ type: 'select_back_char' });
     this.render();
   }
 
   private confirmMatch(): void {
+    if (this.mode === 'online' && this.onlineLocalPlayer !== 0) return;
     const chosenP1 = this.p1Locked
       ? this.p1FighterId
       : (this.pickFighterForCursor(this.p1Cursor)?.id ?? FIGHTER_LIST[0]!.id);
@@ -347,7 +472,20 @@ export class VersusSelectOverlay {
     this.p1Canvas = null;
     this.p2Canvas = null;
     this.root.innerHTML = '';
-    this.callbacks.onConfirm(chosenP1, chosenP2, chosenStageId);
+
+    if (this.mode === 'online') {
+      const seed = ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 0x57a44a11;
+      this.callbacks.onOnlineMessage?.({
+        type: 'select_confirm',
+        p1Id: chosenP1,
+        p2Id: chosenP2,
+        stageId: chosenStageId,
+        seed,
+      });
+      this.callbacks.onOnlineConfirm?.(chosenP1, chosenP2, chosenStageId, seed);
+    } else {
+      this.callbacks.onConfirm(chosenP1, chosenP2, chosenStageId);
+    }
   }
 
   handleKeyDown(e: KeyboardEvent): boolean {
@@ -356,10 +494,17 @@ export class VersusSelectOverlay {
     if (e.code === 'Escape') {
       e.preventDefault();
       if (this.phase === 'stage') {
-        this.phase = 'character';
-        this.p2Locked = false;
+        if (this.mode === 'online') {
+          this.backToCharacterPhaseOnline();
+        } else {
+          this.phase = 'character';
+          this.p2Locked = false;
+          this.audio.playUiCancel();
+          this.render();
+        }
+      } else if (this.mode === 'online') {
         this.audio.playUiCancel();
-        this.render();
+        this.callbacks.onOnlineCancel?.();
       } else {
         this.audio.playUiCancel();
         this.close();
@@ -391,13 +536,57 @@ export class VersusSelectOverlay {
       }
       if (e.code === 'KeyK' || e.code === 'Backspace' || e.code === 'Digit2' || e.code === 'Period') {
         e.preventDefault();
-        this.phase = 'character';
-        this.p2Locked = false;
-        this.audio.playUiCancel();
-        this.render();
+        if (this.mode === 'online') {
+          this.backToCharacterPhaseOnline();
+        } else {
+          this.phase = 'character';
+          this.p2Locked = false;
+          this.audio.playUiCancel();
+          this.render();
+        }
         return true;
       }
       return false;
+    }
+
+    // --- PHASE 1: ONLINE CHARACTER SELECT (each peer controls only their own slot using any key) ---
+    if (this.mode === 'online' && this.onlineLocalPlayer !== null) {
+      const me = this.onlineLocalPlayer;
+      const myLocked = me === 0 ? this.p1Locked : this.p2Locked;
+      if (e.code === 'KeyA' || e.code === 'KeyW' || e.code === 'ArrowLeft' || e.code === 'ArrowUp') {
+        e.preventDefault();
+        if (!myLocked) this.moveCharacterCursor(me, -1);
+        return true;
+      }
+      if (e.code === 'KeyD' || e.code === 'KeyS' || e.code === 'ArrowRight' || e.code === 'ArrowDown') {
+        e.preventDefault();
+        if (!myLocked) this.moveCharacterCursor(me, 1);
+        return true;
+      }
+      if (
+        e.code === 'KeyJ' ||
+        e.code === 'Space' ||
+        e.code === 'Enter' ||
+        e.code === 'Digit1' ||
+        e.code === 'Comma' ||
+        e.code === 'Numpad1'
+      ) {
+        e.preventDefault();
+        if (!myLocked) this.lockPlayer(me);
+        return true;
+      }
+      if (
+        e.code === 'KeyK' ||
+        e.code === 'Backspace' ||
+        e.code === 'Digit2' ||
+        e.code === 'Period' ||
+        e.code === 'Numpad2'
+      ) {
+        e.preventDefault();
+        if (myLocked) this.unlockPlayer(me);
+        return true;
+      }
+      return true;
     }
 
     // --- PHASE 1: CHARACTER SELECT KEYBOARD CONTROLS ---
@@ -617,7 +806,22 @@ export class VersusSelectOverlay {
       tech: 84,
       specialTip: f.ultimateTitle,
     };
-    const roleTag = isP1 ? 'P1 SELECT' : this.mode === '2p' ? 'P2 SELECT' : 'CPU SELECT';
+    const isOnline = this.mode === 'online' && this.onlineLocalPlayer !== null;
+    const isMySide = isOnline && this.onlineLocalPlayer === side;
+    const canUnlock = locked && (!isOnline || isMySide);
+    const roleTag = isOnline
+      ? isP1
+        ? isMySide
+          ? 'P1 · 你'
+          : 'P1 · 对手'
+        : isMySide
+          ? 'P2 · 你'
+          : 'P2 · 对手'
+      : isP1
+        ? 'P1 SELECT'
+        : this.mode === '2p'
+          ? 'P2 SELECT'
+          : 'CPU SELECT';
 
     return `
       <section class="kof-showcase ${isP1 ? 'p1' : 'p2'} ${locked ? 'is-locked' : ''}" style="--fighter-accent: ${f.palette.uiColor}">
@@ -628,7 +832,7 @@ export class VersusSelectOverlay {
             <i class="kof-elem-dot"></i>${elem.text} · ${pathName}
           </span>
           ${
-            locked
+            canUnlock
               ? `<button class="kof-unlock-btn" data-unlock="${side}" title="取消锁定重新选择">✕ 重选</button>`
               : ''
           }
@@ -665,7 +869,9 @@ export class VersusSelectOverlay {
 
   private renderCharacterPhase(): string {
     const activeMouseSlot = this.getActiveMouseSlot();
-    const p2Tag = this.mode === '2p' ? '2P' : 'CPU';
+    const isOnline = this.mode === 'online' && this.onlineLocalPlayer !== null;
+    const myOnlineLocked = isOnline && (this.onlineLocalPlayer === 0 ? this.p1Locked : this.p2Locked);
+    const p2Tag = isOnline ? '2P' : this.mode === '2p' ? '2P' : 'CPU';
 
     const gridTiles = this.rosterSlots
       .map((slot, idx) => {
@@ -710,11 +916,15 @@ export class VersusSelectOverlay {
       })
       .join('');
 
-    const hintText = !this.p1Locked
-      ? `正在选择 <b class="c-p1">1P 角色</b> · 键盘 ${keyIconHtml('a', 'A', 'sm')}${keyIconHtml('d', 'D', 'sm')} 选人 / ${keyIconHtml('j', 'J', 'sm')} 锁定，或直接点击头像`
-      : !this.p2Locked
-        ? `正在选择 <b class="c-p2">${p2Tag} 角色</b> · 键盘 ${keyIconHtml('arrow_left', '←', 'sm')}${keyIconHtml('arrow_right', '→', 'sm')}${this.mode !== '2p' ? ` / ${keyIconHtml('a', 'A', 'sm')}${keyIconHtml('d', 'D', 'sm')}` : ''} 选人，${keyIconHtml('1', '1', 'sm')}/${keyIconHtml('j', 'J', 'sm')} 锁定`
-        : `双方角色已就绪 · 按 ${keyIconHtml('enter', 'Enter', 'sm')} 进入舞台选择`;
+    const hintText = isOnline
+      ? myOnlineLocked
+        ? `你已锁定角色，正在等待对手锁定...（按 ${keyIconHtml('k', 'K', 'sm')} 可重选）`
+        : `联机选人 · 你是 <b class="${this.onlineLocalPlayer === 0 ? 'c-p1' : 'c-p2'}">${this.onlineLocalPlayer === 0 ? '1P (房主)' : '2P (加入方)'}</b> · 方向键/点击选择，${keyIconHtml('j', 'J', 'sm')}/${keyIconHtml('enter', 'Enter', 'sm')} 锁定`
+      : !this.p1Locked
+        ? `正在选择 <b class="c-p1">1P 角色</b> · 键盘 ${keyIconHtml('a', 'A', 'sm')}${keyIconHtml('d', 'D', 'sm')} 选人 / ${keyIconHtml('j', 'J', 'sm')} 锁定，或直接点击头像`
+        : !this.p2Locked
+          ? `正在选择 <b class="c-p2">${p2Tag} 角色</b> · 键盘 ${keyIconHtml('arrow_left', '←', 'sm')}${keyIconHtml('arrow_right', '→', 'sm')}${this.mode !== '2p' ? ` / ${keyIconHtml('a', 'A', 'sm')}${keyIconHtml('d', 'D', 'sm')}` : ''} 选人，${keyIconHtml('1', '1', 'sm')}/${keyIconHtml('j', 'J', 'sm')} 锁定`
+          : `双方角色已就绪 · 按 ${keyIconHtml('enter', 'Enter', 'sm')} 进入舞台选择`;
 
     return `
       <div class="kof-body-char">
@@ -749,18 +959,18 @@ export class VersusSelectOverlay {
           </svg>
           <span>随机</span>
         </button>
-        <button class="kof-capsule-primary" id="kof-go-stage">
+        <button class="kof-capsule-primary" id="kof-go-stage" ${isOnline && myOnlineLocked ? 'disabled' : ''}>
           <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
             <polyline points="20 6 9 17 4 12" />
           </svg>
-          <span>确定 · 下一步</span>
+          <span>${isOnline ? (myOnlineLocked ? '等待对手锁定...' : '锁定角色') : '确定 · 下一步'}</span>
         </button>
         <button class="kof-capsule-btn" id="kof-cancel-select">
           <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />
           </svg>
-          <span>返回</span>
+          <span>${isOnline ? '退出联机' : '返回'}</span>
         </button>
       </div>
 
@@ -827,7 +1037,9 @@ export class VersusSelectOverlay {
     const f1 = FIGHTER_LIST.find((f) => f.id === this.p1FighterId) ?? FIGHTER_LIST[0]!;
     const f2 = FIGHTER_LIST.find((f) => f.id === this.p2FighterId) ?? FIGHTER_LIST[1]!;
     const curStage = this.stageSlots[this.stageCursor] ?? this.stageSlots[0]!;
-    const p2Tag = this.mode === '2p' ? '2P' : 'CPU';
+    const isOnline = this.mode === 'online' && this.onlineLocalPlayer !== null;
+    const isGuestStage = isOnline && this.onlineLocalPlayer === 1;
+    const p2Tag = isOnline ? '2P' : this.mode === '2p' ? '2P' : 'CPU';
 
     const previewContent =
       curStage.kind === 'random'
@@ -895,20 +1107,19 @@ export class VersusSelectOverlay {
             <span>返回重选</span>
             ${keyIconHtml('k', 'K', 'xs')}
           </button>
-          <button class="kof-capsule-primary" id="kof-confirm-fight">
+          <button class="kof-capsule-primary" id="kof-confirm-fight" ${isGuestStage ? 'disabled' : ''}>
             <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
               <polyline points="20 6 9 17 4 12" />
             </svg>
-            <span>开始对决 · CONFIRM</span>
-            ${keyIconHtml('j', 'J', 'xs')}
-            ${keyIconHtml('enter', 'Enter', 'xs')}
+            <span>${isGuestStage ? '等待房主选定舞台并开战...' : '开始对决 · CONFIRM'}</span>
+            ${isGuestStage ? '' : `${keyIconHtml('j', 'J', 'xs')}${keyIconHtml('enter', 'Enter', 'xs')}`}
           </button>
         </div>
       </div>
 
       <footer class="kof-footer-hints">
-        <span>${keyIconHtml('a', 'A', 'sm')}${keyIconHtml('d', 'D', 'sm')} / ${keyIconHtml('arrow_left', '←', 'sm')}${keyIconHtml('arrow_right', '→', 'sm')} 切换舞台 · ${keyIconHtml('j', 'J', 'sm')} / ${keyIconHtml('enter', 'Enter', 'sm')} 开战</span>
-        <span>${keyIconHtml('k', 'K', 'sm')} 返回选人 · ${keyIconHtml('escape', 'ESC', 'sm')} 返回</span>
+        <span>${isGuestStage ? '房主正在选择舞台，同步预览中' : `${keyIconHtml('a', 'A', 'sm')}${keyIconHtml('d', 'D', 'sm')} / ${keyIconHtml('arrow_left', '←', 'sm')}${keyIconHtml('arrow_right', '→', 'sm')} 切换舞台 · ${keyIconHtml('j', 'J', 'sm')} / ${keyIconHtml('enter', 'Enter', 'sm')} 开战`}</span>
+        <span>${keyIconHtml('k', 'K', 'sm')} 返回重选 · ${keyIconHtml('escape', 'ESC', 'sm')} 返回</span>
       </footer>
     `;
   }
@@ -974,11 +1185,16 @@ export class VersusSelectOverlay {
   private bindEvents(): void {
     this.root.querySelector('#btn-close-select')?.addEventListener('click', () => {
       this.audio.playUiCancel();
-      this.close();
+      if (this.mode === 'online') {
+        this.callbacks.onOnlineCancel?.();
+      } else {
+        this.close();
+      }
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-phase]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (this.mode === 'online') return;
         const target = btn.dataset.phase as SelectPhase;
         if (target === this.phase) return;
         if (target === 'stage') {
@@ -1008,6 +1224,7 @@ export class VersusSelectOverlay {
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-focus-slot]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (this.mode === 'online') return;
         const slot = Number(btn.dataset.focusSlot) as 0 | 1;
         if (slot === 0) this.p1Locked = false;
         else {
@@ -1030,21 +1247,27 @@ export class VersusSelectOverlay {
           this.p1Cursor = idx;
           if (slot.kind === 'fighter') this.p1FighterId = slot.id;
           this.audio.playUiMove();
+          if (this.mode === 'online' && this.onlineLocalPlayer === 0) {
+            this.emitOnlineCharState(0);
+          }
           this.render();
         } else if (active === 1 && !this.p2Locked && this.p2Cursor !== idx) {
           this.p2Cursor = idx;
           if (slot.kind === 'fighter') this.p2FighterId = slot.id;
           this.audio.playUiMove();
+          if (this.mode === 'online' && this.onlineLocalPlayer === 1) {
+            this.emitOnlineCharState(1);
+          }
           this.render();
         }
       });
 
       btn.addEventListener('click', () => {
         const active = this.getActiveMouseSlot();
-        if (active === 0) {
+        if (active === 0 && !this.p1Locked) {
           this.p1Cursor = idx;
           this.lockPlayer(0);
-        } else {
+        } else if (active === 1 && !this.p2Locked) {
           this.p2Cursor = idx;
           this.lockPlayer(1);
         }
@@ -1052,6 +1275,23 @@ export class VersusSelectOverlay {
     });
 
     this.root.querySelector('#kof-random-pick')?.addEventListener('click', () => {
+      if (this.mode === 'online' && this.onlineLocalPlayer !== null) {
+        const me = this.onlineLocalPlayer;
+        if ((me === 0 && this.p1Locked) || (me === 1 && this.p2Locked)) return;
+        const randFighter = FIGHTER_LIST[Math.floor(Math.random() * FIGHTER_LIST.length)]!;
+        const resolvedIdx = this.rosterSlots.findIndex((s) => s.id === randFighter.id);
+        if (me === 0) {
+          this.p1FighterId = randFighter.id;
+          if (resolvedIdx >= 0) this.p1Cursor = resolvedIdx;
+        } else {
+          this.p2FighterId = randFighter.id;
+          if (resolvedIdx >= 0) this.p2Cursor = resolvedIdx;
+        }
+        this.audio.playUiMove();
+        this.emitOnlineCharState(me);
+        this.render();
+        return;
+      }
       const targetSlot: 0 | 1 = !this.p1Locked ? 0 : !this.p2Locked ? 1 : 0;
       const randFighter = FIGHTER_LIST[Math.floor(Math.random() * FIGHTER_LIST.length)]!;
       const resolvedIdx = this.rosterSlots.findIndex((s) => s.id === randFighter.id);
@@ -1070,10 +1310,18 @@ export class VersusSelectOverlay {
 
     this.root.querySelector('#kof-cancel-select')?.addEventListener('click', () => {
       this.audio.playUiCancel();
-      this.close();
+      if (this.mode === 'online') {
+        this.callbacks.onOnlineCancel?.();
+      } else {
+        this.close();
+      }
     });
 
     this.root.querySelector('#kof-go-stage')?.addEventListener('click', () => {
+      if (this.mode === 'online' && this.onlineLocalPlayer !== null) {
+        this.lockPlayer(this.onlineLocalPlayer);
+        return;
+      }
       if (!this.p1Locked) {
         this.p1FighterId = this.pickFighterForCursor(this.p1Cursor)?.id ?? this.p1FighterId;
         this.p1Locked = true;
@@ -1090,17 +1338,25 @@ export class VersusSelectOverlay {
     this.root.querySelectorAll<HTMLButtonElement>('[data-stage-idx]').forEach((btn) => {
       const idx = Number(btn.dataset.stageIdx);
       btn.addEventListener('click', () => {
+        if (this.mode === 'online' && this.onlineLocalPlayer !== 0) return;
         if (this.stageCursor === idx) {
           this.confirmMatch();
           return;
         }
         this.stageCursor = idx;
         this.audio.playUiMove();
+        if (this.mode === 'online') {
+          this.callbacks.onOnlineMessage?.({ type: 'select_stage', stageCursor: idx });
+        }
         this.render();
       });
     });
 
     this.root.querySelector('#kof-back-char')?.addEventListener('click', () => {
+      if (this.mode === 'online') {
+        this.backToCharacterPhaseOnline();
+        return;
+      }
       this.phase = 'character';
       this.p2Locked = false;
       this.audio.playUiCancel();

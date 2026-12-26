@@ -146,7 +146,7 @@ export class HudRenderer {
       );
     }
 
-    this.drawPhaseBanner(ctx, state, defs);
+    this.drawPhaseBanner(ctx, state, defs, onlineInfo);
   }
 
   private drawTopFighterHud(
@@ -747,6 +747,7 @@ export class HudRenderer {
     ctx: CanvasRenderingContext2D,
     state: Readonly<GameState>,
     defs: readonly [FighterDef, FighterDef],
+    onlineInfo?: OnlineHudInfo | null,
   ): void {
     let title = '';
     let subtitle = '';
@@ -781,7 +782,9 @@ export class HudRenderer {
     } else if (state.phase === 'match_over') {
       const winnerDef = state.winner === 0 ? defs[0] : defs[1];
       title = `${winnerDef.name} WINS!`;
-      subtitle = '按 [R] 立即重开 · 按 [TAB] 切换角色与舞台';
+      subtitle = onlineInfo
+        ? '双方同意「再来一局」后将重新选择角色与舞台'
+        : '按 [R] 立即重开 · 按 [TAB] 切换角色与舞台';
       color = '#fde047';
     }
 

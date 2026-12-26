@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PERFECT_GUARD_HITSTOP } from '../src/engine/core/constants';
+import { DASH_INVINCIBLE_FRAMES, PERFECT_GUARD_HITSTOP } from '../src/engine/core/constants';
 import { stepSimulation } from '../src/engine/core/simulation';
 import { createInitialGameState } from '../src/engine/core/stateFactory';
 import { fromFixed, toFixed } from '../src/engine/math/fixed';
@@ -155,18 +155,41 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     expect(state.fighters[1].comboCount).toBe(3);
   });
 
-  it('supports Guarding and triggers Weakness Break when Toughness hits 0', () => {
+  it('reduces guard toughness loss by 80% and forces knockdown on Weakness Break', () => {
+    // 1. Guarding Firefly Skill (toughnessDamage: 38) reduces toughness by 20% = 7.
+    const guardState = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    guardState.fighters[0].x = toFixed(320);
+    guardState.fighters[1].x = toFixed(368);
+    const startTough = guardState.fighters[1].toughness;
+
+    for (let i = 0; i < 7; i++) {
+      stepSimulation(guardState, [InputBits.NONE, InputBits.DOWN], FIGHTER_ROSTER);
+    }
+    stepSimulation(guardState, [InputBits.SKILL, InputBits.DOWN], FIGHTER_ROSTER);
+    let blockedHit = false;
+    for (let i = 0; i < 30; i++) {
+      const evs = stepSimulation(guardState, [InputBits.NONE, InputBits.DOWN], FIGHTER_ROSTER);
+      if (evs.some((e) => e.type === 'hit' && e.defender === 1 && e.blocked)) {
+        blockedHit = true;
+        break;
+      }
+    }
+    expect(blockedHit).toBe(true);
+    expect(startTough - guardState.fighters[1].toughness).toBe(7);
+
+    // 2. Breaking toughness while guarding triggers Weakness Break -> forced knockdown!
     const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
     state.fighters[0].x = toFixed(320);
     state.fighters[1].x = toFixed(368);
-    state.fighters[1].toughness = 18; // Close to breaking!
+    state.fighters[1].toughness = 5;
+    state.fighters[1].toughnessRegenCooldown = 150;
 
     // Hold DOWN (bound Crouch+Guard) for 7 frames first so the 6-frame Perfect Guard window expires (testing standard Guard!)
     for (let i = 0; i < 7; i++) {
       stepSimulation(state, [InputBits.NONE, InputBits.DOWN], FIGHTER_ROSTER);
     }
 
-    // P2 holds DOWN while P1 uses Skill (high guard toughness damage = 24 > 18!)
+    // P2 holds DOWN while P1 uses Skill (blocked toughness loss = 7 > 5!)
     stepSimulation(state, [InputBits.SKILL, InputBits.DOWN], FIGHTER_ROSTER);
 
     let broke = false;
@@ -179,7 +202,7 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     }
 
     expect(broke).toBe(true);
-    expect(state.fighters[1].action).toBe('weakness_broken');
+    expect(state.fighters[1].action).toBe('knockdown');
     expect(state.fighters[1].toughness).toBe(0);
   });
 
@@ -778,8 +801,8 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     expect(opp2.comboCount).toBe(2);
   });
 
-  it('keeps Garmentmaker in place (no teleport) during Aglaea Ultimate and Supreme Stance normal attacks', () => {
-    // Part A: With Garmentmaker NOT summoned, Ultimate grants Supreme Stance without auto-summoning or teleporting.
+  it('auto-summons Garmentmaker near Aglaea on Ultimate if absent and keeps it in place during Supreme Stance', () => {
+    // Part A: With Garmentmaker NOT summoned, Ultimate grants Supreme Stance AND auto-summons Garmentmaker near Aglaea (no teleport to enemy).
     const noPuppetState = createInitialGameState(AGLAEA_DEF, DANHENG_DEF, { skipIntro: true });
     noPuppetState.fighters[0].x = toFixed(240);
     noPuppetState.fighters[1].x = toFixed(620);
@@ -788,11 +811,14 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
 
     stepSimulation(noPuppetState, [InputBits.ULTIMATE, InputBits.NONE], FIGHTER_ROSTER);
     expect(noPuppetState.fighters[0].enhancedFrames).toBe(600);
-    expect(noPuppetState.fighters[0].puppet!.active).toBe(false);
+    expect(noPuppetState.fighters[0].puppet!.active).toBe(true);
+    expect(noPuppetState.fighters[0].puppet!.hp).toBe(500);
+    expect(Math.abs(fromFixed(noPuppetState.fighters[0].puppet!.x - noPuppetState.fighters[0].x))).toBeLessThanOrEqual(80);
     for (let i = 0; i < 45; i++) {
       stepSimulation(noPuppetState, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
     }
-    expect(noPuppetState.fighters[0].puppet!.active).toBe(false);
+    expect(noPuppetState.fighters[0].puppet!.active).toBe(true);
+    expect(Math.abs(fromFixed(noPuppetState.fighters[0].puppet!.x - noPuppetState.fighters[0].x))).toBeLessThanOrEqual(80);
     expect(noPuppetState.fighters[1].hp).toBe(hpNoPuppet);
 
     // Part B: With Garmentmaker active far from the opponent during Supreme Stance, light_1 triggers in-place coop attack (no teleport).
@@ -965,13 +991,13 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     expect(state.fighters[1].x - startOppX).toBeGreaterThan(toFixed(120));
   });
 
-  it('refills toughness straight to full upon recovery from Weakness Break even when attacked while broken', () => {
+  it('forces uninterruptible knockdown on Weakness Break and grants full toughness + 0.5s invincibility on wakeup', () => {
     const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
     state.fighters[0].x = toFixed(340);
     state.fighters[1].x = toFixed(388);
     state.fighters[1].toughness = 18;
 
-    // Break P2's toughness via Skill (guard toughness damage > 18 or direct hit)
+    // Break P2's toughness via Skill.
     stepSimulation(state, [InputBits.SKILL, InputBits.NONE], FIGHTER_ROSTER);
     let broke = false;
     for (let i = 0; i < 30; i++) {
@@ -982,15 +1008,16 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
       }
     }
     expect(broke).toBe(true);
-    expect(state.fighters[1].action).toBe('weakness_broken');
+    expect(state.fighters[1].action).toBe('knockdown');
     expect(state.fighters[1].toughness).toBe(0);
 
-    // Move P2 back to P1 melee range (halting launch velocity) and hit P2 while STILL broken!
+    // Move P2 back to melee range while forced down: attacks must NOT interrupt or damage P2, and quick-tech (UP/DASH) must NOT wake them up early!
     state.fighters[1].x = state.fighters[0].x + toFixed(42);
     state.fighters[1].y = 0;
     state.fighters[1].vx = 0;
     state.fighters[1].vy = 0;
     state.fighters[1].grounded = true;
+    const hpDuringDown = state.fighters[1].hp;
     state.fighters[0].action = 'idle';
     state.fighters[0].y = 0;
     state.fighters[0].vx = 0;
@@ -1001,31 +1028,67 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     state.fighters[0].moveHitMask = 0;
     state.hitstopFrames = 0;
 
-    stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
-    let hitWhileBroken = false;
+    stepSimulation(state, [InputBits.LIGHT, InputBits.UP], FIGHTER_ROSTER);
     for (let i = 0; i < 16; i++) {
-      const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
-      if (evs.some((e) => e.type === 'hit' && e.attacker === 0)) {
-        hitWhileBroken = true;
-        // Must remain strictly at 0 (no +1 trickle while stunned!)
-        expect(state.fighters[1].toughness).toBe(0);
-        expect(state.fighters[1].action).toBe('hitstun');
-        break;
-      }
+      stepSimulation(state, [InputBits.NONE, InputBits.DASH], FIGHTER_ROSTER);
     }
-    expect(hitWhileBroken).toBe(true);
+    expect(state.fighters[1].hp).toBe(hpDuringDown);
+    expect(state.fighters[1].toughness).toBe(0);
 
-    // Wait until P2 recovers from stun into idle -> Toughness MUST snap straight to maxToughness!
+    // Wait until P2 rises through wakeup into idle -> full toughness + exact 30f (0.5s) invincibility!
+    let sawWakeup = false;
     let recovered = false;
     for (let i = 0; i < 80; i++) {
       stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
-      if (state.fighters[1].action === 'idle') {
+      if (state.fighters[1].action === 'wakeup') sawWakeup = true;
+      if (sawWakeup && state.fighters[1].action === 'idle') {
         recovered = true;
         break;
       }
     }
+    expect(sawWakeup).toBe(true);
     expect(recovered).toBe(true);
     expect(state.fighters[1].toughness).toBe(state.fighters[1].maxToughness);
+    expect(state.fighters[1].invincibleFrames).toBe(30);
+
+    // Confirm P2 is untargetable during the 0.5s post-wakeup invincibility window.
+    state.fighters[0].action = 'idle';
+    state.fighters[0].currentMove = null;
+    state.fighters[0].moveHasConnected = false;
+    state.fighters[0].moveHitMask = 0;
+    state.fighters[1].x = state.fighters[0].x + toFixed(42);
+    state.hitstopFrames = 0;
+    stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    let hitWhileInvincible = false;
+    for (let i = 0; i < 12; i++) {
+      const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (evs.some((e) => e.type === 'hit' && e.defender === 1)) {
+        hitWhileInvincible = true;
+      }
+    }
+    expect(hitWhileInvincible).toBe(false);
+
+    // Wait until invincibility expires -> P2 becomes hittable again!
+    for (let i = 0; i < 30; i++) {
+      stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    }
+    expect(state.fighters[1].invincibleFrames).toBe(0);
+    state.fighters[0].action = 'idle';
+    state.fighters[0].currentMove = null;
+    state.fighters[0].moveHasConnected = false;
+    state.fighters[0].moveHitMask = 0;
+    state.fighters[1].x = state.fighters[0].x + toFixed(42);
+    state.hitstopFrames = 0;
+    stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    let hitAfterInvincible = false;
+    for (let i = 0; i < 12; i++) {
+      const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (evs.some((e) => e.type === 'hit' && e.defender === 1)) {
+        hitAfterInvincible = true;
+        break;
+      }
+    }
+    expect(hitAfterInvincible).toBe(true);
   });
 
   it('uses updated fighter maxHp values and halves defender Ultimate energy gained on unblocked hit', () => {
@@ -1190,5 +1253,114 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     const evsAirDash = stepSimulation(dashState, [InputBits.DASH, InputBits.NONE], FIGHTER_ROSTER);
     expect(dashState.fighters[0].action).toBe('dash_f');
     expect(evsAirDash.some((e) => e.type === 'dash' && e.air)).toBe(true);
+  });
+
+  it('disables pushbox collision during dash so fighters pass cleanly through the opponent', () => {
+    const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    state.fighters[0].x = toFixed(400);
+    state.fighters[1].x = toFixed(435);
+    state.fighters[0].facing = 1;
+    state.fighters[1].facing = -1;
+
+    stepSimulation(state, [InputBits.DASH, InputBits.NONE], FIGHTER_ROSTER);
+    expect(state.fighters[0].action).toBe('dash_f');
+
+    for (let f = 0; f < 20; f++) {
+      stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    }
+
+    expect(fromFixed(state.fighters[0].x)).toBeGreaterThan(fromFixed(state.fighters[1].x));
+  });
+
+  it('deals 4% maxHp bonus damage on Weakness Break regardless of fighter HP pool', () => {
+    for (const [def, expectedBonus] of [
+      [DANHENG_DEF, 100], // 4% of 2500
+      [AGLAEA_DEF, 72],   // 4% of 1800
+    ] as const) {
+      const state = createInitialGameState(FIREFLY_DEF, def, { skipIntro: true });
+      state.fighters[0].x = toFixed(340);
+      state.fighters[1].x = toFixed(388);
+      state.fighters[1].toughness = 18;
+
+      stepSimulation(state, [InputBits.SKILL, InputBits.NONE], FIGHTER_ROSTER);
+      let bonusDamage: number | null = null;
+      for (let i = 0; i < 30; i++) {
+        const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+        const brk = evs.find((e) => e.type === 'weakness_break');
+        if (brk && brk.type === 'weakness_break') {
+          bonusDamage = brk.bonusDamage;
+          break;
+        }
+      }
+      expect(bonusDamage).toBe(expectedBonus);
+    }
+  });
+
+  it('grants invincibility during the 1st keyframe (5 ticks @ 12 FPS) of both ground and air dash', () => {
+    const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    state.fighters[0].x = toFixed(420);
+    state.fighters[1].x = toFixed(466);
+    const initialHp = state.fighters[1].hp;
+
+    // P1 starts light_1 (hits around tick 5-6)
+    stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+
+    // P2 dashes RIGHT on startup right before impact -> 1st keyframe (5 ticks) is invincible!
+    stepSimulation(state, [InputBits.NONE, InputBits.DASH], FIGHTER_ROSTER);
+    expect(state.fighters[1].action).toBe('dash_f');
+    expect(state.fighters[1].invincibleFrames).toBe(DASH_INVINCIBLE_FRAMES);
+
+    let tookDamage = false;
+    for (let i = 0; i < 4; i++) {
+      const evs = stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      if (evs.some((e) => e.type === 'hit' && e.defender === 1)) {
+        tookDamage = true;
+      }
+    }
+    expect(tookDamage).toBe(false);
+    expect(state.fighters[1].hp).toBe(initialHp);
+
+    // Once dash enters frame 2 (tick 5+), invincibility expires.
+    stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    expect(state.fighters[1].invincibleFrames).toBe(0);
+
+    // Air dash frame 1 must also grant DASH_INVINCIBLE_FRAMES.
+    const airState = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    airState.fighters[0].grounded = false;
+    airState.fighters[0].y = toFixed(80);
+    airState.fighters[0].action = 'airborne';
+    airState.fighters[0].airDashesRemaining = 1;
+    stepSimulation(airState, [InputBits.DASH, InputBits.NONE], FIGHTER_ROSTER);
+    expect(airState.fighters[0].action).toBe('dash_f');
+    expect(airState.fighters[0].invincibleFrames).toBe(DASH_INVINCIBLE_FRAMES);
+  });
+
+  it('gives Aglaea 10% damage reduction on her main body while Garmentmaker is active', () => {
+    const measureUnblockedLight = (puppetActive: boolean): number => {
+      const state = createInitialGameState(DANHENG_DEF, AGLAEA_DEF, { skipIntro: true });
+      state.fighters[0].x = toFixed(420);
+      state.fighters[1].x = toFixed(466);
+      const puppet = state.fighters[1].puppet!;
+      puppet.active = puppetActive;
+      puppet.hp = puppetActive ? 500 : 0;
+      puppet.maxHp = 500;
+      puppet.x = toFixed(560);
+      puppet.y = toFixed(16);
+      const startHp = state.fighters[1].hp;
+
+      stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+      for (let i = 0; i < 14; i++) {
+        stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+        if (state.fighters[0].moveHasConnected) break;
+      }
+      return startHp - state.fighters[1].hp;
+    };
+
+    const rawDamage = measureUnblockedLight(false);
+    const reducedDamage = measureUnblockedLight(true);
+    expect(rawDamage).toBeGreaterThan(0);
+    expect(reducedDamage).toBe(Math.max(1, Math.trunc((rawDamage * 90) / 100)));
   });
 });

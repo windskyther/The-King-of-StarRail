@@ -41,7 +41,7 @@ export const JUMP_SQUAT_FRAMES = 3;
 export const TURN_DURATION_FRAMES = animFrames(2); // 2f @ 12 FPS (10 sim ticks: skid -> pivot)
 export const KNOCKDOWN_FRAMES = animFrames(6); // 6f @ 12 FPS (30 sim ticks)
 export const WAKEUP_FRAMES = animFrames(2); // 2f @ 12 FPS (10 sim ticks)
-export const WAKEUP_INVINCIBLE_FRAMES = animFrames(4); // 4f @ 12 FPS (20 sim ticks)
+export const WAKEUP_INVINCIBLE_FRAMES = 30; // 0.5s @ 60 Hz post-wakeup invincibility
 
 /** Platforming & Game-Feel responsiveness constants. */
 export const COYOTE_TIME_FRAMES = 5;
@@ -51,6 +51,7 @@ export const DOUBLE_TAP_DOWN_WINDOW = 12;
 export const MAX_AIR_JUMPS = 1;
 export const MAX_AIR_DASHES = 1;
 export const AIR_DASH_DURATION = animFrames(2); // 2f @ 12 FPS (10 sim ticks)
+export const DASH_INVINCIBLE_FRAMES = animFrames(1); // 1st keyframe @ 12 FPS (5 sim ticks)
 export const VARIABLE_JUMP_CUT_MIN_VY = toFixed(4.4);
 export const VARIABLE_JUMP_CUT_MULT = toFixed(0.56);
 export const PERFECT_GUARD_WINDOW = 6;
@@ -78,7 +79,7 @@ export const MAX_ENERGY = 100;
 
 export const WEAKNESS_BREAK_STUN_FRAMES = animFrames(12); // 12f @ 12 FPS (60 sim ticks = 1.0s)
 export const WEAKNESS_BREAK_HITSTOP = animFrames(3); // 3f @ 12 FPS (15 sim ticks)
-export const WEAKNESS_BREAK_BONUS_DAMAGE = 90;
+export const WEAKNESS_BREAK_BONUS_HP_PCT = 4; // 4% of defender maxHp
 export const TOUGHNESS_REGEN_DELAY = 150;
 export const TOUGHNESS_REGEN_INTERVAL = 12;
 
