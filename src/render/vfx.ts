@@ -302,6 +302,55 @@ export class VfxManager {
           break;
         }
 
+        case 'form_switch': {
+          const wx = fromFixed(ev.x);
+          const wy = floorImageY - fromFixed(ev.y);
+          const col = ev.toEvernight ? '#e11d48' : '#67e8f9';
+          this.spawnBurst(wx, wy, col, 16, 4.6, 3, true);
+          this.spawnBurst(wx, wy, '#ffffff', 8, 3.2, 2, false);
+          this.waves.push({
+            x: wx,
+            y: wy,
+            radius: 6,
+            maxRadius: 46,
+            color: col,
+            life: 16,
+            maxLife: 16,
+          });
+          this.flashColor = col;
+          this.flashAlpha = 0.2;
+          camera.triggerShake(4.5);
+          break;
+        }
+
+        case 'ice_mark_detonate': {
+          const wx = fromFixed(ev.x);
+          const wy = floorImageY - fromFixed(ev.y);
+          this.spawnBurst(wx, wy, '#c4b5fd', 20, 5.8, 3, true);
+          this.spawnBurst(wx, wy, '#e11d48', 14, 4.4, 2, false);
+          this.waves.push({
+            x: wx,
+            y: wy,
+            radius: 6,
+            maxRadius: 58,
+            color: '#c4b5fd',
+            life: 18,
+            maxLife: 18,
+          });
+          this.popups.push({
+            x: wx,
+            y: wy - 28,
+            vy: -0.7,
+            text: `留影爆裂! -${ev.damage}`,
+            color: '#fda4af',
+            life: 40,
+            maxLife: 40,
+            big: true,
+          });
+          camera.triggerShake(6.5);
+          break;
+        }
+
         case 'puppet_break': {
           const wx = fromFixed(ev.x);
           const wy = floorImageY - fromFixed(ev.y);

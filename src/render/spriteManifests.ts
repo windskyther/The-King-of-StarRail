@@ -1524,9 +1524,518 @@ export const FEIYING_SPRITE_MANIFEST: CharacterSpriteManifest = {
   },
 };
 
+export const MARCH7_SPRITE_MANIFEST: CharacterSpriteManifest = {
+  fighterId: 'march7',
+  sheets: {
+    m7_01: './assets/sprites/march7/v2_01_m7_move.png',
+    m7_02: './assets/sprites/march7/v2_02_m7_jump_dash.png',
+    m7_03: './assets/sprites/march7/v2_03_m7_light.png',
+    m7_04: './assets/sprites/march7/v2_04_m7_air_heavy_parry.png',
+    m7_05: './assets/sprites/march7/v2_05_m7_death_switch.png',
+    ev_06: './assets/sprites/march7/v2_06_ev_move.png',
+    ev_07: './assets/sprites/march7/v2_07_ev_light.png',
+    ev_08: './assets/sprites/march7/v2_08_ev_combat.png',
+    ev_09: './assets/sprites/march7/v2_09_ev_ult.png',
+    m7_10: './assets/sprites/march7/v2_10_vfx.png',
+  },
+  portraitUrl: './assets/portraits/march7.png',
+  ultimateIconUrl: './assets/icons/ultimates/march7.png',
+  scale: 1,
+  hasNativeKnockdown: true,
+  clips: {
+    // --- March 7th (Base Form) ---
+    idle: {
+      frames: [
+        cell(0, 0, 'm7_01', 2),
+        cell(1, 0, 'm7_01', 2),
+        cell(2, 0, 'm7_01', 2),
+        cell(3, 0, 'm7_01', 2),
+        cell(0, 1, 'm7_01', 2),
+        cell(1, 1, 'm7_01', 2),
+      ],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    walk_f: {
+      frames: [
+        cell(0, 2, 'm7_01'),
+        cell(1, 2, 'm7_01'),
+        cell(2, 3, 'm7_02'),
+        cell(3, 2, 'm7_01'),
+        cell(2, 2, 'm7_01'),
+        cell(1, 2, 'm7_01'),
+        cell(2, 3, 'm7_02'),
+        cell(3, 2, 'm7_01'),
+      ],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    walk_b: {
+      frames: [
+        cell(3, 2, 'm7_01'),
+        cell(2, 3, 'm7_02'),
+        cell(1, 2, 'm7_01'),
+        cell(0, 2, 'm7_01'),
+      ],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    turn: {
+      frames: [
+        cell(2, 1, 'm7_01'),
+        cell(3, 1, 'm7_01'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    jump_squat: {
+      frames: [cell(0, 0, 'm7_02')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    jump_up: {
+      frames: [cell(1, 0, 'm7_02'), cell(2, 0, 'm7_02')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    jump_apex: {
+      frames: [cell(3, 0, 'm7_02'), cell(0, 1, 'm7_02')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    jump_fall: {
+      frames: [cell(1, 1, 'm7_02'), cell(2, 1, 'm7_02')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    landing: {
+      frames: [cell(3, 1, 'm7_02')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    airborne: {
+      frames: [cell(1, 0, 'm7_02'), cell(3, 0, 'm7_02'), cell(1, 1, 'm7_02')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    dash_f: {
+      frames: [
+        cell(0, 2, 'm7_02'),
+        cell(1, 2, 'm7_02'),
+        cell(2, 2, 'm7_02'),
+        cell(3, 2, 'm7_02'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    dash_b: {
+      frames: [cell(3, 2, 'm7_02'), cell(0, 2, 'm7_02')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    air_dash: {
+      frames: [cell(1, 2, 'm7_02'), cell(2, 2, 'm7_02')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    crouch: {
+      frames: [cell(2, 3, 'm7_04')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    guard: {
+      frames: [cell(2, 3, 'm7_04')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    blockstun: {
+      frames: [cell(0, 3, 'm7_04'), cell(1, 3, 'm7_04')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    parry: {
+      frames: [cell(3, 2, 'm7_04'), cell(0, 3, 'm7_04'), cell(1, 3, 'm7_04')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    hitstun: {
+      frames: [cell(2, 3, 'm7_03'), cell(3, 3, 'm7_03')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    weakness_broken: {
+      frames: [cell(2, 3, 'm7_03'), cell(0, 0, 'm7_05')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    knockdown: {
+      frames: [cell(3, 0, 'm7_05'), cell(0, 1, 'm7_05'), cell(1, 1, 'm7_05')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    wakeup: {
+      frames: [cell(1, 0, 'm7_05'), cell(0, 0, 'm7_05')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ko: {
+      frames: [
+        cell(0, 0, 'm7_05'),
+        cell(1, 0, 'm7_05'),
+        cell(2, 0, 'm7_05'),
+        cell(3, 0, 'm7_05'),
+        cell(0, 1, 'm7_05'),
+        cell(1, 1, 'm7_05'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    victory: {
+      frames: [cell(3, 3, 'm7_04')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    light_1: {
+      frames: [
+        cell(0, 0, 'm7_03'),
+        cell(1, 0, 'm7_03'),
+        cell(2, 0, 'm7_03'),
+        cell(3, 0, 'm7_03'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    light_2: {
+      frames: [
+        cell(0, 1, 'm7_03'),
+        cell(1, 1, 'm7_03'),
+        cell(2, 1, 'm7_03'),
+        cell(3, 1, 'm7_03'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    light_3: {
+      frames: [
+        cell(0, 2, 'm7_03'),
+        cell(1, 2, 'm7_03'),
+        cell(2, 2, 'm7_03'),
+        cell(3, 2, 'm7_03'),
+        cell(0, 3, 'm7_03'),
+        cell(1, 3, 'm7_03'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    air_attack: {
+      frames: [
+        cell(0, 0, 'm7_04'),
+        cell(1, 0, 'm7_04'),
+        cell(2, 0, 'm7_04'),
+        cell(3, 0, 'm7_04'),
+        cell(0, 1, 'm7_04'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    heavy: {
+      frames: [
+        cell(1, 1, 'm7_04'),
+        cell(2, 1, 'm7_04'),
+        cell(3, 1, 'm7_04'),
+        cell(0, 2, 'm7_04'),
+        cell(1, 2, 'm7_04'),
+        cell(2, 2, 'm7_04'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    // Form Switch: March 7th -> Evernight (6f)
+    skill: {
+      frames: [
+        cell(0, 2, 'm7_05'),
+        cell(1, 2, 'm7_05'),
+        cell(2, 2, 'm7_05'),
+        cell(3, 2, 'm7_05'),
+        cell(0, 3, 'm7_05'),
+        cell(1, 3, 'm7_05'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    // Unified Ultimate: 2f March 7th camera shutter -> 8f Evernight dark awakening (10f)
+    ultimate: {
+      frames: [
+        cell(2, 1, 'm7_05'),
+        cell(3, 1, 'm7_05'),
+        cell(0, 0, 'ev_09'),
+        cell(1, 0, 'ev_09'),
+        cell(2, 0, 'ev_09'),
+        cell(3, 0, 'ev_09'),
+        cell(0, 1, 'ev_09'),
+        cell(1, 1, 'ev_09'),
+        cell(2, 1, 'ev_09'),
+        cell(3, 1, 'ev_09'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    // --- Evernight (Alter Form) ---
+    ev_idle: {
+      frames: [
+        cell(0, 0, 'ev_06', 2),
+        cell(1, 0, 'ev_06', 2),
+        cell(2, 0, 'ev_06', 2),
+        cell(3, 0, 'ev_06', 2),
+      ],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    ev_walk_f: {
+      frames: [
+        cell(0, 1, 'ev_06'),
+        cell(1, 1, 'ev_06'),
+        cell(2, 1, 'ev_06'),
+        cell(3, 1, 'ev_06'),
+      ],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    ev_walk_b: {
+      frames: [
+        cell(3, 1, 'ev_06'),
+        cell(2, 1, 'ev_06'),
+        cell(1, 1, 'ev_06'),
+        cell(0, 1, 'ev_06'),
+      ],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    ev_turn: {
+      frames: [cell(0, 0, 'ev_06')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_jump_squat: {
+      frames: [cell(0, 2, 'ev_06')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_jump_up: {
+      frames: [cell(1, 2, 'ev_06')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    ev_jump_apex: {
+      frames: [cell(2, 2, 'ev_06')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    ev_jump_fall: {
+      frames: [cell(2, 2, 'ev_06')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    ev_landing: {
+      frames: [cell(3, 2, 'ev_06')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_airborne: {
+      frames: [cell(1, 2, 'ev_06'), cell(2, 2, 'ev_06')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_dash_f: {
+      frames: [
+        cell(0, 3, 'ev_06'),
+        cell(1, 3, 'ev_06'),
+        cell(2, 3, 'ev_06'),
+        cell(3, 3, 'ev_06'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_dash_b: {
+      frames: [cell(3, 3, 'ev_06'), cell(0, 3, 'ev_06')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_air_dash: {
+      frames: [cell(3, 3, 'ev_09'), cell(2, 3, 'ev_06')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_crouch: {
+      frames: [cell(3, 3, 'ev_08')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    ev_guard: {
+      frames: [cell(0, 3, 'ev_09')],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    ev_blockstun: {
+      frames: [cell(1, 3, 'ev_09'), cell(2, 3, 'ev_09')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_parry: {
+      frames: [cell(0, 3, 'ev_08'), cell(1, 3, 'ev_08'), cell(2, 3, 'ev_08')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_hitstun: {
+      frames: [cell(2, 3, 'm7_05'), cell(3, 3, 'm7_05')],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_victory: {
+      frames: [
+        cell(0, 2, 'ev_09', 2),
+        cell(1, 2, 'ev_09', 2),
+        cell(2, 2, 'ev_09', 2),
+        cell(3, 2, 'ev_09', 2),
+      ],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    ev_light_1: {
+      frames: [
+        cell(0, 0, 'ev_07'),
+        cell(1, 0, 'ev_07'),
+        cell(2, 0, 'ev_07'),
+        cell(3, 0, 'ev_07'),
+        cell(0, 1, 'ev_07'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_light_2: {
+      frames: [
+        cell(1, 1, 'ev_07'),
+        cell(2, 1, 'ev_07'),
+        cell(3, 1, 'ev_07'),
+        cell(0, 2, 'ev_07'),
+        cell(1, 2, 'ev_07'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_light_3: {
+      frames: [
+        cell(2, 2, 'ev_07'),
+        cell(3, 2, 'ev_07'),
+        cell(0, 3, 'ev_07'),
+        cell(1, 3, 'ev_07'),
+        cell(2, 3, 'ev_07'),
+        cell(3, 3, 'ev_07'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_air_attack: {
+      frames: [
+        cell(0, 0, 'ev_08'),
+        cell(1, 0, 'ev_08'),
+        cell(2, 0, 'ev_08'),
+        cell(3, 0, 'ev_08'),
+        cell(0, 1, 'ev_08'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ev_heavy: {
+      frames: [
+        cell(1, 1, 'ev_08'),
+        cell(2, 1, 'ev_08'),
+        cell(3, 1, 'ev_08'),
+        cell(0, 2, 'ev_08'),
+        cell(1, 2, 'ev_08'),
+        cell(2, 2, 'ev_08'),
+        cell(3, 2, 'ev_08'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    // Reverse Switch: Evernight -> March 7th (6f)
+    ev_skill: {
+      frames: [
+        cell(3, 2, 'm7_05'),
+        cell(2, 2, 'm7_05'),
+        cell(1, 2, 'm7_05'),
+        cell(0, 2, 'm7_05'),
+        cell(1, 0, 'm7_03'),
+        cell(2, 0, 'm7_03'),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    // --- Independent Projectiles & VFX (centered 100,100) ---
+    ice_arrow: {
+      frames: [
+        cell(0, 0, 'm7_10', 1, 100, 100),
+        cell(1, 0, 'm7_10', 1, 100, 100),
+        cell(2, 0, 'm7_10', 1, 100, 100),
+      ],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    ice_arrow_hit: {
+      frames: [cell(3, 0, 'm7_10', 1, 100, 100)],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    jellyfish: {
+      frames: [
+        cell(0, 1, 'm7_10', 1, 100, 100),
+        cell(1, 1, 'm7_10', 1, 100, 100),
+        cell(2, 1, 'm7_10', 1, 100, 100),
+        cell(3, 1, 'm7_10', 1, 100, 100),
+      ],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    jellyfish_detonate: {
+      frames: [
+        cell(0, 2, 'm7_10', 1, 100, 100),
+        cell(1, 2, 'm7_10', 1, 100, 100),
+        cell(2, 2, 'm7_10', 1, 100, 100),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    ice_mark: {
+      frames: [cell(3, 2, 'm7_10', 1, 100, 100)],
+      ticksPerFrame: F12,
+      loop: true,
+    },
+    shutter_mark: {
+      frames: [
+        cell(0, 3, 'm7_10', 1, 100, 100),
+        cell(1, 3, 'm7_10', 1, 100, 100),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+    shutter_switch: {
+      frames: [
+        cell(0, 3, 'm7_10', 1, 100, 100),
+        cell(1, 3, 'm7_10', 1, 100, 100),
+        cell(2, 3, 'm7_10', 1, 100, 100),
+        cell(3, 3, 'm7_10', 1, 100, 100),
+      ],
+      ticksPerFrame: F12,
+      loop: false,
+    },
+  },
+};
+
 export const ALL_SPRITE_MANIFESTS: readonly CharacterSpriteManifest[] = [
   FIREFLY_SPRITE_MANIFEST,
   DANHENG_SPRITE_MANIFEST,
   AGLAEA_SPRITE_MANIFEST,
   FEIYING_SPRITE_MANIFEST,
+  MARCH7_SPRITE_MANIFEST,
 ];

@@ -9,6 +9,15 @@ export const STAGE_IMAGE_HEIGHT = STAGE_HEIGHT;
 const MIN_CAMERA_ZOOM = 0.5;
 const BASE_CAMERA_ZOOM = 1.0;
 
+/** Smooth, motion-sickness-free zoom tuning (rates per 60 Hz frame). */
+const ZOOM_OUT_LERP = 0.095;
+const ZOOM_IN_LERP = 0.032;
+const MAX_ZOOM_OUT_PER_FRAME = 0.015;
+const MAX_ZOOM_IN_PER_FRAME = 0.0055;
+const ZOOM_VEL_BLEND = 0.25;
+const ZOOM_IN_HOLD_FRAMES = 30;
+const ZOOM_IN_DEADZONE = 0.014;
+
 /** Full-body vertical framing bounds inside the HUD-safe viewport band (640x360 virtual coords). */
 const FIGHTER_BODY_TOP_PX = 96;
 const FIGHTER_FOOT_PAD_PX = 8;
@@ -36,12 +45,18 @@ export class FightingCamera {
   shakeOffsetY = 0;
 
   private initialized = false;
+  private zoomVel = 0;
+  private zoomInHoldFrames = 0;
+  private zoomPulse = 0;
 
   resetForStage(stage?: StageDef): void {
     const worldW = stage ? fromFixed(stage.width) : fromFixed(STAGE_WIDTH);
     const worldH = stage ? stage.height : STAGE_IMAGE_HEIGHT;
     this.zoom = 1;
     this.targetZoom = 1;
+    this.zoomVel = 0;
+    this.zoomInHoldFrames = 0;
+    this.zoomPulse = 0;
     this.x = Math.max(0, worldW * 0.5 - VIEWPORT_WIDTH * 0.5);
     this.y = Math.max(0, worldH - VIEWPORT_HEIGHT);
     this.shakeIntensity = 0;
@@ -55,7 +70,9 @@ export class FightingCamera {
   }
 
   triggerZoomPulse(amount: number): void {
-    this.zoom = Math.max(this.zoom, amount);
+    // Apply a subtle relative boost instead of snapping absolute zoom to >1.0 when zoomed out!
+    const rel = Math.max(0, Math.min(0.02, (amount - 1) * 0.45));
+    this.zoomPulse = Math.max(this.zoomPulse, rel);
   }
 
   update(state: Readonly<GameState>, stage?: StageDef): void {
@@ -113,22 +130,54 @@ export class FightingCamera {
     const fitZoomY = Math.min(BASE_CAMERA_ZOOM, Math.max(safeMinZoom, USABLE_SCREEN_H / bodySpanY));
     let desiredZoom = Math.min(fitZoomX, fitZoomY);
 
-    // Relative dramatic pulse on Super Flash / KO (never clips vertically separated fighters!).
+    // Relative gentle dramatic pulse on Super Flash / KO / Break (never snaps zoomed-out views!).
+    if (this.zoomPulse > 0.0005) {
+      this.zoomPulse *= 0.88;
+    } else {
+      this.zoomPulse = 0;
+    }
     if (state.superFlashFrames > 0) {
-      desiredZoom = Math.min(1.035, desiredZoom * 1.035);
+      desiredZoom = Math.min(1.018, desiredZoom * 1.018);
     } else if (state.koSlowMoFrames > 0) {
-      desiredZoom = Math.min(1.045, desiredZoom * 1.045);
+      desiredZoom = Math.min(1.022, desiredZoom * 1.022);
+    }
+    if (this.zoomPulse > 0) {
+      desiredZoom = Math.min(1.025, desiredZoom * (1 + this.zoomPulse));
     }
 
     this.targetZoom = Math.max(safeMinZoom, desiredZoom);
     if (!this.initialized) {
       this.zoom = this.targetZoom;
+      this.zoomVel = 0;
+      this.zoomInHoldFrames = 0;
     } else {
-      const zoomRate = this.targetZoom < this.zoom ? 0.18 : 0.1;
-      this.zoom += (this.targetZoom - this.zoom) * zoomRate;
-      // Snap cleanly to 1.0 when within 0.002 so resting close-up stays crisp integer-locked!
-      if (Math.abs(this.zoom - 1) < 0.002 && Math.abs(this.targetZoom - 1) < 0.002) {
+      const diff = this.targetZoom - this.zoom;
+      let desiredStep = 0;
+      if (diff < -0.004) {
+        this.zoomInHoldFrames = ZOOM_IN_HOLD_FRAMES;
+        desiredStep = Math.max(-MAX_ZOOM_OUT_PER_FRAME, diff * ZOOM_OUT_LERP);
+      } else if (diff > 0) {
+        if (this.zoomInHoldFrames > 0) {
+          this.zoomInHoldFrames -= 1;
+          desiredStep = 0;
+        } else if (diff <= ZOOM_IN_DEADZONE && this.targetZoom < 0.998) {
+          desiredStep = 0;
+        } else {
+          desiredStep = Math.min(MAX_ZOOM_IN_PER_FRAME, diff * ZOOM_IN_LERP);
+        }
+      }
+      this.zoomVel += (desiredStep - this.zoomVel) * ZOOM_VEL_BLEND;
+      const step = Math.max(-MAX_ZOOM_OUT_PER_FRAME, Math.min(MAX_ZOOM_IN_PER_FRAME, this.zoomVel));
+      this.zoom += step;
+
+      // Snap cleanly to 1.0 when settled so resting close-up stays crisp integer-locked.
+      if (
+        Math.abs(this.zoom - 1) < 0.0015 &&
+        Math.abs(this.targetZoom - 1) < 0.0015 &&
+        Math.abs(this.zoomVel) < 0.0008
+      ) {
         this.zoom = 1;
+        this.zoomVel = 0;
       }
     }
 
@@ -153,8 +202,8 @@ export class FightingCamera {
       this.y = targetY;
       this.initialized = true;
     } else {
-      this.x += (targetX - this.x) * 0.14;
-      this.y += (targetY - this.y) * 0.18;
+      this.x += (targetX - this.x) * 0.12;
+      this.y += (targetY - this.y) * 0.14;
     }
 
     if (this.shakeIntensity > 0.25) {

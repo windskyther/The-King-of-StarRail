@@ -15,6 +15,7 @@ import type { FighterState, GameState, PlayerIndex, ProjectileState, SimEvent } 
 import {
   getActiveHitboxWindows,
   getFighterHurtbox,
+  getFighterMoveDef,
   getProjectileHitbox,
   getPuppetHurtbox,
   getStageMaxX,
@@ -93,6 +94,9 @@ interface PendingHit {
   sourceProjectileId?: number;
   /** True when an earlier hitGroup of this same move already connected against the fighter. */
   isFollowUpHitInMove?: boolean;
+  plantsIceMark?: boolean;
+  detonatesIceMark?: boolean;
+  memoriaGainOnHit?: number;
 }
 
 const PLATFORM_FOOT_MARGIN = toFixed(10);
@@ -429,10 +433,11 @@ function getDef(roster: Record<string, FighterDef>, id: string): FighterDef {
   return def;
 }
 
-function canExecuteMove(fighter: FighterState, move: MoveDef): boolean {
+function canExecuteMove(fighter: FighterState, def: FighterDef, move: MoveDef): boolean {
   const airborne = !fighter.grounded;
   if (move.airOnly && !airborne) return false;
   if (move.groundOnly && airborne) return false;
+  if (def.hasDualForm && move.id === 'skill' && fighter.formSwitchCooldown > 0) return false;
   if (fighter.sp < getMoveSpCost(fighter, move)) return false;
   if (fighter.energy < move.energyCost) return false;
   return true;
@@ -446,8 +451,8 @@ function startMove(
   events: SimEvent[],
   stage?: StageDef,
 ): boolean {
-  const move = def.moves[moveId];
-  if (!move || !canExecuteMove(fighter, move)) {
+  const move = getFighterMoveDef(fighter, def, moveId);
+  if (!move || !canExecuteMove(fighter, def, move)) {
     return false;
   }
 
@@ -463,6 +468,11 @@ function startMove(
   fighter.movePuppetHitMask = 0;
   fighter.heavyHoldFrames = 0;
   fighter.moveChargeFrames = 0;
+  // Evernight Light 3 spends 30 「忆质」 to empower the crimson bloom finisher (+35% DMG)!
+  if (def.hasDualForm && fighter.evernightForm && moveId === 'light_3' && fighter.memoria >= 30) {
+    fighter.memoria = Math.max(0, fighter.memoria - 30);
+    fighter.moveChargeFrames = 35;
+  }
   fighter.comboChainNext = null;
   fighter.comboChainTimer = 0;
 
@@ -572,7 +582,10 @@ function triggerAirDash(
   fighter.actionFrame = 0;
   fighter.invincibleFrames = Math.max(fighter.invincibleFrames, DASH_INVINCIBLE_FRAMES);
   fighter.vy = 0;
-  fighter.vx = dir * def.dashSpeedF;
+  const dashMult =
+    (fighter.evernightForm ? toFixed(1.14) : toFixed(1)) as number;
+  const slowMult = fighter.iceMarkTimer > 0 ? toFixed(0.75) : toFixed(1);
+  fighter.vx = dir * fpMul(fpMul(def.dashSpeedF, dashMult), slowMult);
   events.push({
     type: 'dash',
     player: fighter.playerIndex,
@@ -604,6 +617,15 @@ function startTurn(
 function stepFighterTimers(fighter: FighterState, trainingMode: boolean): void {
   if (fighter.invincibleFrames > 0) fighter.invincibleFrames -= 1;
   if (fighter.enhancedFrames > 0) fighter.enhancedFrames -= 1;
+  if (fighter.formSwitchCooldown > 0) fighter.formSwitchCooldown -= 1;
+  if (fighter.iceMarkTimer > 0) {
+    fighter.iceMarkTimer -= 1;
+    if (fighter.iceMarkTimer === 0) fighter.iceMarkOwner = -1;
+  }
+  if (fighter.shutterVfxFrames > 0) {
+    fighter.shutterVfxFrames -= 1;
+    if (fighter.shutterVfxFrames === 0) fighter.shutterVfxKind = null;
+  }
   if (fighter.dropThroughFrames > 0) fighter.dropThroughFrames -= 1;
   if (fighter.coyoteFrames > 0) fighter.coyoteFrames -= 1;
   if (fighter.comboChainTimer > 0) {
@@ -824,7 +846,7 @@ function stepFighterBehavior(
     }
 
     case 'attack': {
-      const move = fighter.currentMove ? def.moves[fighter.currentMove] : null;
+      const move = fighter.currentMove ? getFighterMoveDef(fighter, def, fighter.currentMove) : null;
       if (!move) {
         fighter.action = fighter.grounded ? 'idle' : 'airborne';
         fighter.actionFrame = 0;
@@ -913,22 +935,71 @@ function stepFighterBehavior(
         detonateSakuraMark(state, fighter, opponent, events);
       }
 
-      if (move.projectile && fighter.actionFrame === move.projectile.spawnFrame) {
-        const pDef = move.projectile;
-        const enhancedBoost =
+      // March 7th / Evernight Dual-Form Switch ("昼夜反转") at F3 (tick 11)
+      if (def.hasDualForm && move.id === 'skill' && fighter.actionFrame === 11) {
+        fighter.evernightForm = !fighter.evernightForm;
+        fighter.formSwitchCooldown = 30;
+        fighter.shutterVfxFrames = animFrames(4);
+        fighter.shutterVfxKind = 'switch';
+        events.push({
+          type: 'form_switch',
+          player: fighter.playerIndex,
+          toEvernight: fighter.evernightForm,
+          x: fighter.x,
+          y: fighter.y + toFixed(38),
+        });
+      }
+
+      // March 7th / Evernight Ultimate ("记忆终章·长夜降临") enters Evernight + refills 「忆质」!
+      if (def.hasDualForm && move.id === 'ultimate' && fighter.actionFrame === 11) {
+        fighter.evernightForm = true;
+        fighter.memoria = 100;
+        fighter.shutterVfxFrames = animFrames(4);
+        fighter.shutterVfxKind = 'switch';
+        events.push({
+          type: 'form_switch',
+          player: fighter.playerIndex,
+          toEvernight: true,
+          x: fighter.x,
+          y: fighter.y + toFixed(42),
+        });
+      }
+
+      const projSpawns = [
+        ...(move.projectile ? [move.projectile] : []),
+        ...(move.extraProjectiles ?? []),
+      ];
+      for (const pDef of projSpawns) {
+        if (fighter.actionFrame !== pDef.spawnFrame) continue;
+        let enhancedBoost =
           fighter.enhancedFrames > 0 ? move.enhancedDamageBonusPct ?? 0 : 0;
+        let spawnVx = pDef.vx;
+        let isHoming = Boolean(pDef.homing);
+        let spawnLifetime = pDef.lifetime;
+        if (
+          def.hasDualForm &&
+          pDef.visualKind === 'jellyfish' &&
+          move.id === 'heavy' &&
+          fighter.memoria >= 40
+        ) {
+          fighter.memoria = Math.max(0, fighter.memoria - 40);
+          enhancedBoost += 45;
+          spawnVx = fpMul(spawnVx, toFixed(1.2));
+          isHoming = true;
+          spawnLifetime = Math.max(spawnLifetime, 260);
+        }
         const projDamage = Math.trunc((pDef.damage * (100 + enhancedBoost)) / 100);
         const proj: ProjectileState = {
           id: state.nextProjectileId++,
           owner: fighter.playerIndex,
           x: fighter.x + pDef.offsetX * fighter.facing,
           y: fighter.y + pDef.offsetY,
-          vx: pDef.vx * fighter.facing,
+          vx: spawnVx * fighter.facing,
           vy: pDef.vy,
           width: pDef.width,
           height: pDef.height,
           facing: fighter.facing,
-          lifetime: pDef.lifetime,
+          lifetime: spawnLifetime,
           damage: projDamage,
           chipDamage: pDef.chipDamage,
           toughnessDamage: pDef.toughnessDamage,
@@ -943,6 +1014,10 @@ function stepFighterBehavior(
           element: def.element,
           visualKind: pDef.visualKind,
           color: fighter.enhancedFrames > 0 ? def.palette.enhancedGlow : pDef.color,
+          ...(isHoming ? { homing: true } : {}),
+          ...(pDef.plantsIceMark ? { plantsIceMark: true } : {}),
+          ...(pDef.detonatesIceMark ? { detonatesIceMark: true } : {}),
+          ...(pDef.memoriaGainOnHit !== undefined ? { memoriaGainOnHit: pDef.memoriaGainOnHit } : {}),
         };
         state.projectiles.push(proj);
       }
@@ -1347,7 +1422,9 @@ function stepFighterBehavior(
         fighter.action = 'dash_f';
         fighter.actionFrame = 0;
         fighter.invincibleFrames = Math.max(fighter.invincibleFrames, DASH_INVINCIBLE_FRAMES);
-        fighter.vx = def.dashSpeedF * dashDir;
+        const dashMult = fighter.evernightForm ? toFixed(1.14) : toFixed(1);
+        const slowMult = fighter.iceMarkTimer > 0 ? toFixed(0.75) : toFixed(1);
+        fighter.vx = fpMul(fpMul(def.dashSpeedF, dashMult), slowMult) * dashDir;
         events.push({
           type: 'dash',
           player: fighter.playerIndex,
@@ -1390,10 +1467,13 @@ function stepFighterBehavior(
           fighter.action = 'walk_f';
           fighter.actionFrame = 0;
         }
-        const walkSpeed =
-          def.hasPuppet && fighter.enhancedFrames > 0
+        let walkSpeed =
+          (def.hasPuppet && fighter.enhancedFrames > 0) || fighter.evernightForm
             ? fpMul(def.walkSpeedF, toFixed(1.18))
             : def.walkSpeedF;
+        if (fighter.iceMarkTimer > 0) {
+          walkSpeed = fpMul(walkSpeed, toFixed(0.75));
+        }
         fighter.vx = walkSpeed * fighter.facing;
         return;
       }
@@ -1439,7 +1519,7 @@ function onFighterLand(
     fighter.actionFrame = 0;
     fighter.vx = fpMul(fighter.vx, toFixed(0.45));
   } else if (fighter.action === 'attack' && fighter.currentMove) {
-    const move = def.moves[fighter.currentMove];
+    const move = getFighterMoveDef(fighter, def, fighter.currentMove);
     if (move?.cancelOnLand) {
       fighter.currentMove = null;
       fighter.moveHasConnected = false;
@@ -1536,7 +1616,19 @@ function stepFighterPhysics(
         fighter.currentMove === 'ultimate' &&
         fighter.actionFrame <= 24 &&
         fighter.vy >= toFixed(-1.5);
-      fighter.vy -= isAirUltHang ? fpMul(def.gravity, toFixed(0.22)) : def.gravity;
+      const isUmbrellaGlide =
+        fighter.evernightForm &&
+        fighter.action === 'airborne' &&
+        fighter.vy < 0 &&
+        !hasInput(getLatestInput(fighter), InputBits.DOWN);
+      fighter.vy -= isAirUltHang
+        ? fpMul(def.gravity, toFixed(0.22))
+        : isUmbrellaGlide
+          ? fpMul(def.gravity, toFixed(0.52))
+          : def.gravity;
+      if (isUmbrellaGlide && fighter.vy < toFixed(-3.1)) {
+        fighter.vy = toFixed(-3.1);
+      }
       if (fighter.vx !== 0) {
         const drag = AIR_FRICTION;
         if (fpAbs(fighter.vx) <= drag) fighter.vx = 0;
@@ -1642,6 +1734,29 @@ function stepProjectiles(state: GameState, stage: StageDef | undefined): void {
   const minX = getStageMinX(stage);
   const maxX = getStageMaxX(stage);
   for (const p of state.projectiles) {
+    if (p.detonatingFrames && p.detonatingFrames > 0) {
+      p.detonatingFrames -= 1;
+      if (p.detonatingFrames > 0) {
+        remaining.push(p);
+      }
+      continue;
+    }
+
+    if (p.homing && p.hitsRemaining > 0) {
+      const target = state.fighters[p.owner === 0 ? 1 : 0];
+      const tx = target.x;
+      const ty = target.y + toFixed(38);
+      const dx = tx - p.x;
+      const dy = ty - p.y;
+      const accel = toFixed(0.42);
+      const maxSpeedX = toFixed(6.8);
+      const maxSpeedY = toFixed(5.2);
+      p.vx = fpClamp(p.vx + fpSign(dx) * accel, -maxSpeedX, maxSpeedX);
+      p.vy = fpClamp(p.vy + fpSign(dy) * accel, -maxSpeedY, maxSpeedY);
+      if (p.vx > 0) p.facing = 1;
+      else if (p.vx < 0) p.facing = -1;
+    }
+
     p.x += p.vx;
     p.y += p.vy;
     p.lifetime -= 1;
@@ -1922,15 +2037,60 @@ function applyPendingHits(
         defender.standingPlatformId = null;
       }
 
+      const wasBrokenBeforeHit = defender.action === 'weakness_broken';
       if (hit.causesKnockdown && !brokeNow) {
         defender.action = 'knockdown';
         defender.actionFrame = 0;
         defender.stunFrames = KNOCKDOWN_FRAMES;
+        defender.evernightForm = false;
       } else {
-        const wasBroken = defender.action === 'weakness_broken';
         defender.action = 'hitstun';
         defender.actionFrame = 0;
-        defender.stunFrames = wasBroken ? Math.max(defender.stunFrames, hit.hitstun) : hit.hitstun;
+        defender.stunFrames = wasBrokenBeforeHit ? Math.max(defender.stunFrames, hit.hitstun) : hit.hitstun;
+      }
+
+      // March 7th / Evernight 「忆质」 gain, 「冰封留影」 mark & Jellyfish detonation!
+      const aDef = defs[hit.attackerIdx];
+      if (hit.memoriaGainOnHit && aDef.hasDualForm) {
+        attacker.memoria = Math.min(100, attacker.memoria + hit.memoriaGainOnHit);
+      }
+      if (hit.plantsIceMark && defender.hp > 0) {
+        defender.iceMarkTimer = 300;
+        defender.iceMarkOwner = attacker.playerIndex;
+        defender.shutterVfxFrames = animFrames(2);
+        defender.shutterVfxKind = 'mark';
+      }
+      if (
+        hit.detonatesIceMark &&
+        defender.hp > 0 &&
+        defender.iceMarkTimer > 0 &&
+        defender.iceMarkOwner === attacker.playerIndex
+      ) {
+        defender.iceMarkTimer = 0;
+        defender.iceMarkOwner = -1;
+        const detonateDmg = applyPuppetDamageReduction(defender, 95);
+        defender.hp = Math.max(0, defender.hp - detonateDmg);
+        defender.comboCount += 1;
+        defender.comboDamage += detonateDmg;
+        defender.shutterVfxFrames = animFrames(3);
+        defender.shutterVfxKind = 'detonate';
+        defender.vx = pushDir * toFixed(5.2);
+        defender.vy = toFixed(4.8);
+        defender.grounded = false;
+        defender.standingPlatformId = null;
+        if (!wasBrokenBeforeHit && defender.toughness > 0) {
+          defender.toughness = Math.max(0, defender.toughness - 24);
+          defender.toughnessRegenCooldown = TOUGHNESS_REGEN_DELAY;
+          if (defender.toughness === 0) brokeNow = true;
+        }
+        events.push({
+          type: 'ice_mark_detonate',
+          attacker: attacker.playerIndex,
+          defender: defender.playerIndex,
+          x: defender.x,
+          y: defender.y + toFixed(40),
+          damage: detonateDmg,
+        });
       }
 
       attacker.lastFrameAdvantage = hit.hitstun - hit.attackerRemainingFrames;
@@ -1950,7 +2110,6 @@ function applyPendingHits(
       });
 
       // Feiying 「绯樱印记」 planting & delayed sheathing detonations!
-      const aDef = defs[hit.attackerIdx];
       if (aDef.hasIaijutsu && defender.hp > 0 && hit.sourceMoveId) {
         if (hit.sourceMoveId === 'heavy') {
           if (defender.sakuraMarkTimer > 0 && defender.sakuraMarkOwner === attacker.playerIndex) {
@@ -2021,6 +2180,7 @@ function triggerWeaknessBreak(
   defender.action = 'knockdown';
   defender.actionFrame = 0;
   defender.stunFrames = KNOCKDOWN_FRAMES;
+  defender.evernightForm = false;
   defender.grounded = false;
   defender.standingPlatformId = null;
   defender.vx = (defender.x >= attacker.x ? 1 : -1) * toFixed(3.8);
@@ -2115,7 +2275,7 @@ function resolveCombatHits(
       continue;
     }
 
-    const move = aDef.moves[attacker.currentMove];
+    const move = getFighterMoveDef(attacker, aDef, attacker.currentMove);
     if (!move) continue;
 
     const activeWindows = getActiveHitboxWindows(attacker, aDef);
@@ -2139,7 +2299,9 @@ function resolveCombatHits(
                   (attacker.moveChargeFrames * (move.charge.maxDamagePct - 100)) /
                     move.charge.maxChargeFrames,
                 )
-              : 100;
+              : aDef.hasDualForm && attacker.evernightForm && move.id === 'light_3' && attacker.moveChargeFrames > 0
+                ? 100 + attacker.moveChargeFrames
+                : 100;
           const baseDamage = entry.window.damage ?? move.damage;
           const chargedDamage = Math.trunc((baseDamage * chargePct) / 100);
           const finalDamage = Math.trunc((chargedDamage * (100 + enhancedPct)) / 100);
@@ -2184,7 +2346,9 @@ function resolveCombatHits(
                 (attacker.moveChargeFrames * (move.charge.maxDamagePct - 100)) /
                   move.charge.maxChargeFrames,
               )
-            : 100;
+            : aDef.hasDualForm && attacker.evernightForm && move.id === 'light_3' && attacker.moveChargeFrames > 0
+              ? 100 + attacker.moveChargeFrames
+              : 100;
         const chargeToughPct = 100 + Math.trunc((chargePct - 100) / 2);
 
         const baseDamage = entry.window.damage ?? move.damage;
@@ -2269,6 +2433,12 @@ function resolveCombatHits(
       const contact = aabbOverlapCenter(pBox, hurtbox);
       proj.hitsRemaining -= 1;
       proj.hitCooldown = 6;
+      if (proj.visualKind === 'jellyfish') {
+        proj.detonatingFrames = animFrames(3);
+        proj.hitsRemaining = 0;
+        proj.vx = 0;
+        proj.vy = 0;
+      }
 
       pendingHits.push({
         attackerIdx: proj.owner,
@@ -2292,6 +2462,9 @@ function resolveCombatHits(
         heavy: true,
         element: proj.element,
         sourceProjectileId: proj.id,
+        plantsIceMark: proj.plantsIceMark,
+        detonatesIceMark: proj.detonatesIceMark,
+        memoriaGainOnHit: proj.memoriaGainOnHit,
       });
     }
   }
@@ -2567,6 +2740,7 @@ function finishRound(
     }
     f1.currentMove = null;
     f1.moveChargeFrames = 0;
+    f1.evernightForm = false;
     f1.action = 'ko';
     f1.actionFrame = 0;
   } else if (roundWinner === 1) {
@@ -2576,13 +2750,16 @@ function finishRound(
     }
     f0.currentMove = null;
     f0.moveChargeFrames = 0;
+    f0.evernightForm = false;
     f0.action = 'ko';
     f0.actionFrame = 0;
   } else {
     f0.currentMove = null;
     f0.moveChargeFrames = 0;
+    f0.evernightForm = false;
     f1.currentMove = null;
     f1.moveChargeFrames = 0;
+    f1.evernightForm = false;
     f0.action = 'ko';
     f1.action = 'ko';
     f0.actionFrame = 0;

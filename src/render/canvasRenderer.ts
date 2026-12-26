@@ -171,25 +171,41 @@ export class CanvasRenderer {
     for (const proj of state.projectiles) {
       const spriteClip =
         proj.visualKind === 'sword_wave'
-          ? { fighterId: 'firefly', clipKey: 'sword_wave' }
+          ? { fighterId: 'firefly', clipKey: 'sword_wave', scale: 1, rotate: false, tick: state.frame }
           : proj.visualKind === 'wind_blade'
-            ? { fighterId: 'danheng', clipKey: 'wind_blade' }
-            : null;
+            ? { fighterId: 'danheng', clipKey: 'wind_blade', scale: 1, rotate: false, tick: state.frame }
+            : proj.visualKind === 'ice_arrow'
+              ? { fighterId: 'march7', clipKey: 'ice_arrow', scale: 0.42, rotate: true, tick: state.frame }
+              : proj.visualKind === 'jellyfish'
+                ? proj.detonatingFrames && proj.detonatingFrames > 0
+                  ? {
+                      fighterId: 'march7',
+                      clipKey: 'jellyfish_detonate',
+                      scale: 0.62,
+                      rotate: false,
+                      tick: Math.max(0, 15 - proj.detonatingFrames),
+                    }
+                  : { fighterId: 'march7', clipKey: 'jellyfish', scale: 0.46, rotate: false, tick: state.frame }
+                : null;
       if (spriteClip && this.sprites.hasClip(spriteClip.fighterId, spriteClip.clipKey)) {
         const projSprite = this.sprites.resolveFrame(
           spriteClip.fighterId,
           spriteClip.clipKey,
-          state.frame,
+          spriteClip.tick,
           true,
         );
         if (projSprite) {
           const px = fromFixed(proj.x) - camX;
           const py = stage.floorImageY - fromFixed(proj.y) - camY;
-          const ax = (projSprite.rect.anchorX ?? projSprite.rect.w / 2) * projSprite.scale;
-          const ay = (projSprite.rect.anchorY ?? projSprite.rect.h / 2) * projSprite.scale;
+          const pScale = projSprite.scale * spriteClip.scale;
+          const ax = (projSprite.rect.anchorX ?? projSprite.rect.w / 2) * pScale;
+          const ay = (projSprite.rect.anchorY ?? projSprite.rect.h / 2) * pScale;
           ctx.save();
           ctx.translate(px, py);
           ctx.scale(proj.facing, 1);
+          if (spriteClip.rotate && proj.vy !== 0) {
+            ctx.rotate(Math.atan2(-fromFixed(proj.vy), Math.max(0.5, Math.abs(fromFixed(proj.vx)))));
+          }
           ctx.imageSmoothingEnabled = this.useSmoothSprites;
           ctx.imageSmoothingQuality = 'high';
           ctx.drawImage(
@@ -200,8 +216,8 @@ export class CanvasRenderer {
             projSprite.rect.h,
             -ax,
             -ay,
-            projSprite.rect.w * projSprite.scale,
-            projSprite.rect.h * projSprite.scale,
+            projSprite.rect.w * pScale,
+            projSprite.rect.h * pScale,
           );
           ctx.restore();
           continue;
@@ -301,29 +317,46 @@ export class CanvasRenderer {
   }
 
   private resolveClipKey(fighter: FighterState): string {
+    const withEv = (baseKey: string): string => {
+      if (fighter.evernightForm) {
+        const evKey = `ev_${baseKey}`;
+        if (this.sprites.hasClip(fighter.fighterId, evKey)) return evKey;
+      }
+      return baseKey;
+    };
+
     if (fighter.action === 'attack' && fighter.currentMove) {
-      return fighter.currentMove;
+      // Keep Form Switch Skill locked to the clip it started on across the frame-11 form flip!
+      if (fighter.fighterId === 'march7' && fighter.currentMove === 'skill') {
+        const startedAsEvernight =
+          fighter.actionFrame < 11 ? fighter.evernightForm : !fighter.evernightForm;
+        return startedAsEvernight ? 'ev_skill' : 'skill';
+      }
+      if (fighter.currentMove === 'ultimate') {
+        return 'ultimate';
+      }
+      return withEv(fighter.currentMove);
     }
     if (fighter.action === 'airborne') {
       const vyPx = fromFixed(fighter.vy);
-      if (Math.abs(vyPx) < 2.2 && this.sprites.hasClip(fighter.fighterId, 'jump_apex')) {
-        return 'jump_apex';
+      if (Math.abs(vyPx) < 2.2 && this.sprites.hasClip(fighter.fighterId, withEv('jump_apex'))) {
+        return withEv('jump_apex');
       }
-      return vyPx >= 0 ? 'jump_up' : 'jump_fall';
+      return vyPx >= 0 ? withEv('jump_up') : withEv('jump_fall');
     }
     if (
       !fighter.grounded &&
       (fighter.action === 'dash_f' || fighter.action === 'dash_b') &&
-      this.sprites.hasClip(fighter.fighterId, 'air_dash')
+      this.sprites.hasClip(fighter.fighterId, withEv('air_dash'))
     ) {
-      return 'air_dash';
+      return withEv('air_dash');
     }
     if (
       fighter.action === 'blockstun' &&
       fighter.stunFrames <= 4 &&
-      this.sprites.hasClip(fighter.fighterId, 'parry')
+      this.sprites.hasClip(fighter.fighterId, withEv('parry'))
     ) {
-      return 'parry';
+      return withEv('parry');
     }
     if (
       fighter.action === 'idle' &&
@@ -332,7 +365,15 @@ export class CanvasRenderer {
     ) {
       return 'enhanced_idle';
     }
-    return fighter.action;
+    if (
+      fighter.action === 'ko' ||
+      fighter.action === 'knockdown' ||
+      fighter.action === 'wakeup' ||
+      fighter.action === 'weakness_broken'
+    ) {
+      return fighter.action;
+    }
+    return withEv(fighter.action);
   }
 
   private updateAfterimages(state: Readonly<GameState>): void {
@@ -357,7 +398,8 @@ export class CanvasRenderer {
             f.currentMove === 'parry_counter' ||
             (f.fighterId === 'feiying' && f.currentMove === 'heavy') ||
             f.currentMove === 'ultimate')) ||
-        (f.enhancedFrames > 0 && state.frame % 6 === 0);
+        (f.enhancedFrames > 0 && state.frame % 6 === 0) ||
+        (f.evernightForm && f.action === 'walk_f' && state.frame % 5 === 0);
 
       const trailModulo =
         f.fighterId === 'feiying' &&
@@ -763,14 +805,18 @@ export class CanvasRenderer {
       ctx.globalAlpha = 0.5;
     }
 
-    // Enhanced Install Aura (Firefly Complete Combustion crimson vs Aglaea Supreme Stance radiant gold!)
-    if (fighter.enhancedFrames > 0) {
+    // Enhanced Install Aura (Firefly Complete Combustion crimson, Aglaea gold, Evernight deep rose!)
+    if (fighter.enhancedFrames > 0 || fighter.evernightForm) {
       const auraPulse = 36 + Math.sin(globalFrame * 0.25) * 4;
       const grad = ctx.createRadialGradient(0, -40, 4, 0, -40, auraPulse);
       if (fighter.fighterId === 'aglaea') {
         grad.addColorStop(0, 'rgba(253, 224, 71, 0.42)');
         grad.addColorStop(0.6, 'rgba(245, 158, 11, 0.20)');
         grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      } else if (fighter.evernightForm) {
+        grad.addColorStop(0, 'rgba(225, 29, 72, 0.34)');
+        grad.addColorStop(0.6, 'rgba(136, 19, 55, 0.16)');
+        grad.addColorStop(1, 'rgba(136, 19, 55, 0)');
       } else {
         grad.addColorStop(0, 'rgba(255, 77, 46, 0.44)');
         grad.addColorStop(0.6, 'rgba(239, 68, 68, 0.22)');
@@ -971,6 +1017,73 @@ export class CanvasRenderer {
           markSprite.rect.h * markSprite.scale * mScale,
         );
         ctx.restore();
+      }
+    }
+
+    // March 7th 「冰封留影」 compact camera-lock emblem on marked opponent
+    if (fighter.iceMarkTimer > 0 && this.sprites.hasClip('march7', 'ice_mark')) {
+      const markSprite = this.sprites.resolveFrame('march7', 'ice_mark', globalFrame, true);
+      if (markSprite) {
+        const mScale = 0.42;
+        const mAx = (markSprite.rect.anchorX ?? markSprite.rect.w / 2) * markSprite.scale * mScale;
+        const mAy = (markSprite.rect.anchorY ?? markSprite.rect.h / 2) * markSprite.scale * mScale;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.85 + Math.sin(globalFrame * 0.2) * 0.1;
+        ctx.translate(0, -42);
+        ctx.imageSmoothingEnabled = this.useSmoothSprites;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(
+          markSprite.image,
+          markSprite.rect.x,
+          markSprite.rect.y,
+          markSprite.rect.w,
+          markSprite.rect.h,
+          -mAx,
+          -mAy,
+          markSprite.rect.w * markSprite.scale * mScale,
+          markSprite.rect.h * markSprite.scale * mScale,
+        );
+        ctx.restore();
+      }
+    }
+
+    // March 7th / Evernight camera shutter, form-switch glass shatter, or ice-mark detonation overlay
+    if (fighter.shutterVfxFrames > 0 && fighter.shutterVfxKind) {
+      const vKey =
+        fighter.shutterVfxKind === 'switch'
+          ? 'shutter_switch'
+          : fighter.shutterVfxKind === 'detonate'
+            ? 'jellyfish_detonate'
+            : 'shutter_mark';
+      if (this.sprites.hasClip('march7', vKey)) {
+        const totalTicks =
+          fighter.shutterVfxKind === 'switch' ? 20 : fighter.shutterVfxKind === 'detonate' ? 15 : 10;
+        const vTick = Math.max(0, totalTicks - fighter.shutterVfxFrames);
+        const vSprite = this.sprites.resolveFrame('march7', vKey, vTick, true);
+        if (vSprite) {
+          const vScale = fighter.shutterVfxKind === 'switch' ? 0.68 : fighter.shutterVfxKind === 'detonate' ? 0.7 : 0.56;
+          const vAx = (vSprite.rect.anchorX ?? vSprite.rect.w / 2) * vSprite.scale * vScale;
+          const vAy = (vSprite.rect.anchorY ?? vSprite.rect.h / 2) * vSprite.scale * vScale;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.94;
+          ctx.translate(0, -42);
+          ctx.imageSmoothingEnabled = this.useSmoothSprites;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(
+            vSprite.image,
+            vSprite.rect.x,
+            vSprite.rect.y,
+            vSprite.rect.w,
+            vSprite.rect.h,
+            -vAx,
+            -vAy,
+            vSprite.rect.w * vSprite.scale * vScale,
+            vSprite.rect.h * vSprite.scale * vScale,
+          );
+          ctx.restore();
+        }
       }
     }
 

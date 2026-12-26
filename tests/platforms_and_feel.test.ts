@@ -394,4 +394,48 @@ describe('Jumpable Platforms & Combat Feel Upgrades', () => {
       expect(footY).toBeLessThanOrEqual(VIEWPORT_HEIGHT);
     }
   });
+
+  it('caps per-frame camera zoom speed, avoids zoom snaps on zoomed-out pulses, and holds before zooming back in', () => {
+    const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, {
+      stageId: 'penacony',
+      stage: PENACONY_STAGE,
+      skipIntro: true,
+    });
+    const cam = new FightingCamera();
+    cam.resetForStage(PENACONY_STAGE);
+
+    // Sudden full-stage separation must glide smoothly (never jump more than 0.016 per frame).
+    state.fighters[0].x = toFixed(120);
+    state.fighters[1].x = toFixed(1160);
+    let prevZoom = cam.zoom;
+    let maxZoomOutDelta = 0;
+    for (let i = 0; i < 60; i++) {
+      cam.update(state, PENACONY_STAGE);
+      const d = Math.abs(cam.zoom - prevZoom);
+      if (d > maxZoomOutDelta) maxZoomOutDelta = d;
+      prevZoom = cam.zoom;
+    }
+    expect(cam.zoom).toBeLessThan(0.7);
+    expect(maxZoomOutDelta).toBeLessThanOrEqual(0.016);
+
+    // Firing triggerZoomPulse(1.05) while zoomed out must NOT teleport zoom back toward 1.05!
+    const beforePulse = cam.zoom;
+    cam.triggerZoomPulse(1.05);
+    cam.update(state, PENACONY_STAGE);
+    expect(Math.abs(cam.zoom - beforePulse)).toBeLessThanOrEqual(0.006);
+
+    // Returning fighters close together holds briefly, then zooms back in gently (<= 0.006/frame).
+    state.fighters[0].x = toFixed(600);
+    state.fighters[1].x = toFixed(680);
+    prevZoom = cam.zoom;
+    let maxZoomInDelta = 0;
+    for (let i = 0; i < 160; i++) {
+      cam.update(state, PENACONY_STAGE);
+      const d = cam.zoom - prevZoom;
+      if (d > maxZoomInDelta) maxZoomInDelta = d;
+      prevZoom = cam.zoom;
+    }
+    expect(maxZoomInDelta).toBeLessThanOrEqual(0.006);
+    expect(cam.zoom).toBeGreaterThan(0.95);
+  });
 });

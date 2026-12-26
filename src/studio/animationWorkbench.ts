@@ -95,6 +95,21 @@ const CLIP_CATALOG: readonly ClipMeta[] = [
   { key: 'sakura_mark', label: '绯樱印记/爆斩 (Sakura Mark)', category: 'attack' },
   { key: 'ult_web', label: '空间斩线阵 (Ult Slash Web)', category: 'attack' },
   { key: 'ult_fox', label: '巨型粉红灵狐 (Fox Ult VFX)', category: 'attack' },
+  { key: 'ev_idle', label: '长夜月·待机 (Ev Idle)', category: 'move' },
+  { key: 'ev_walk_f', label: '长夜月·浮空滑行 (Ev Glide)', category: 'move' },
+  { key: 'ev_jump_fall', label: '长夜月·撑伞缓降 (Ev Float)', category: 'aerial' },
+  { key: 'ev_dash_f', label: '长夜月·残影冲刺 (Ev Dash)', category: 'move' },
+  { key: 'ev_light_1', label: '长夜月·合伞突刺 (Ev L1)', category: 'attack' },
+  { key: 'ev_light_2', label: '长夜月·旋伞横扫 (Ev L2)', category: 'attack' },
+  { key: 'ev_light_3', label: '长夜月·暗红晶簇 (Ev L3)', category: 'attack' },
+  { key: 'ev_air_attack', label: '长夜月·空中伞钻 (Ev Air)', category: 'attack' },
+  { key: 'ev_heavy', label: '长夜月·召唤水母 (Ev Heavy)', category: 'attack' },
+  { key: 'ev_skill', label: '昼夜反转·破晓 (Ev Switch)', category: 'attack' },
+  { key: 'ice_arrow', label: '六相冰箭 (Ice Arrow VFX)', category: 'attack' },
+  { key: 'jellyfish', label: '幻影水母 (Jellyfish VFX)', category: 'attack' },
+  { key: 'jellyfish_detonate', label: '水母引爆 (Detonate VFX)', category: 'attack' },
+  { key: 'ice_mark', label: '冰封留影印记 (Ice Mark VFX)', category: 'attack' },
+  { key: 'shutter_switch', label: '快门碎镜 (Shutter Switch)', category: 'attack' },
 ];
 
 const SHEET_LABELS: Record<string, string> = {
@@ -139,6 +154,16 @@ const SHEET_LABELS: Record<string, string> = {
   fy_09: '09 空中翻斩/平滑下落',
   fy_10: '10 全腿丝袜奔跑',
   fy_11: '11 360°连贯空翻斩',
+  m7_01: '01 三月七·待机/跑步/转向',
+  m7_02: '02 三月七·跳跃/冲刺/交替腿',
+  m7_03: '03 三月七·弓箭三连/受击',
+  m7_04: '04 三月七·空射/蓄力/冰盾',
+  m7_05: '05 倒地/快门/双形态切换',
+  ev_06: '06 长夜月·待机/浮空/伞降',
+  ev_07: '07 长夜月·阳伞三连',
+  ev_08: '08 长夜月·空钻/召唤/伞盾',
+  ev_09: '09 长夜月·终结技/胜利/格挡',
+  m7_10: '10 冰箭/水母/印记/快门VFX',
 };
 
 const SPEED_PRESETS = [0.25, 0.5, 1.0, 1.5, 2.0] as const;

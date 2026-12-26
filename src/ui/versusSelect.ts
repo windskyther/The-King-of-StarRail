@@ -92,6 +92,12 @@ const FIGHTER_STYLE_META: Record<
     tech: 95,
     specialTip: '150ms见切弹反双倍爆斩，终结技唤出巨型粉红灵狐与漫天空间樱斩',
   },
+  march7: {
+    atk: 84,
+    spd: 88,
+    tech: 94,
+    specialTip: '战技2点入夜/0点破晓，长夜月重击1点唤水母(耗忆质全图追踪引爆)',
+  },
 };
 
 const MODE_BADGE: Record<PlayMode, string> = {

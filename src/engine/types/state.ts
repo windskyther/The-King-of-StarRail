@@ -106,6 +106,18 @@ export interface FighterState {
   sakuraMarkDouble: boolean;
   /** Visual 4f @ 12 FPS (20 ticks) playback countdown after Sakura Mark detonates on this fighter. */
   sakuraDetonateAnimFrames: number;
+  /** Dual-form state (March 7th false ↔ Evernight true). */
+  evernightForm: boolean;
+  /** 「忆质」 resource meter (0..100) accumulated by March 7th and spent by Evernight. */
+  memoria: number;
+  /** Short cooldown preventing instant accidental double form-switch. */
+  formSwitchCooldown: number;
+  /** Active 「冰封留影」 slow/detonation mark placed ON this fighter by March 7th (ticks remaining). */
+  iceMarkTimer: number;
+  iceMarkOwner: PlayerIndex | -1;
+  /** Camera shutter / glass shatter VFX overlay timer on this fighter. */
+  shutterVfxFrames: number;
+  shutterVfxKind: 'mark' | 'switch' | 'detonate' | null;
 }
 
 export interface ProjectileState {
@@ -131,8 +143,14 @@ export interface ProjectileState {
   hitsRemaining: number;
   hitCooldown: number;
   element: ElementType;
-  visualKind: 'wind_blade' | 'fire_wave' | 'sword_wave' | 'energy_orb';
+  visualKind: 'wind_blade' | 'fire_wave' | 'sword_wave' | 'energy_orb' | 'ice_arrow' | 'jellyfish';
   color: string;
+  homing?: boolean;
+  plantsIceMark?: boolean;
+  detonatesIceMark?: boolean;
+  memoriaGainOnHit?: number;
+  /** Remaining visual detonation playback ticks after a Jellyfish impacts/bursts. */
+  detonatingFrames?: number;
 }
 
 export interface GameState {
@@ -261,6 +279,21 @@ export type SimEvent =
       y: Fixed;
       damage: number;
       doubleDamage: boolean;
+    }
+  | {
+      type: 'form_switch';
+      player: PlayerIndex;
+      toEvernight: boolean;
+      x: Fixed;
+      y: Fixed;
+    }
+  | {
+      type: 'ice_mark_detonate';
+      attacker: PlayerIndex;
+      defender: PlayerIndex;
+      x: Fixed;
+      y: Fixed;
+      damage: number;
     }
   | {
       type: 'bounce_pad';

@@ -28,7 +28,7 @@ export interface SerializedManifest {
   clips: Record<string, SerializedClip>;
 }
 
-const ALLOWED_FIGHTERS = new Set(['firefly', 'danheng', 'aglaea', 'feiying']);
+const ALLOWED_FIGHTERS = new Set(['firefly', 'danheng', 'aglaea', 'feiying', 'march7']);
 const ALLOWED_SHEETS = new Set([
   'default',
   's03', 's04', 's05', 's06', 's07', 's08',
@@ -36,6 +36,7 @@ const ALLOWED_SHEETS = new Set([
   'dh_01', 'dh_02', 'dh_03', 'dh_04', 'dh_05', 'dh_06', 'dh_07',
   'ag_01', 'ag_02', 'ag_03', 'ag_04', 'ag_05', 'ag_06', 'ag_07', 'ag_08',
   'fy_01', 'fy_02', 'fy_03', 'fy_04', 'fy_05', 'fy_06', 'fy_07', 'fy_08', 'fy_09', 'fy_10', 'fy_11',
+  'm7_01', 'm7_02', 'm7_03', 'm7_04', 'm7_05', 'ev_06', 'ev_07', 'ev_08', 'ev_09', 'm7_10',
 ]);
 
 function isIntInRange(val: unknown, min: number, max: number): val is number {
@@ -82,7 +83,7 @@ function validateAndSerializeManifests(manifests: SerializedManifest[]): string 
     byId.set(m.fighterId, m);
   }
 
-  const orderedIds = ['firefly', 'danheng', 'aglaea', 'feiying'].filter((id) => byId.has(id));
+  const orderedIds = ['firefly', 'danheng', 'aglaea', 'feiying', 'march7'].filter((id) => byId.has(id));
   if (orderedIds.length < 2) {
     throw new Error('Expected fighter manifests');
   }
@@ -175,11 +176,21 @@ function validateAndSerializeManifests(manifests: SerializedManifest[]): string 
         feiyingManifest,
       )
     : '';
+  const march7Manifest = byId.get('march7');
+  const march7Block = march7Manifest
+    ? '\n\n' +
+      formatManifestConst(
+        'MARCH7_SPRITE_MANIFEST',
+        '三月七·长夜月 (March 7th / Evernight) — Pure 12 FPS Animation Standard (1 keyframe = 5 logic ticks @ 60 Hz).',
+        march7Manifest,
+      )
+    : '';
   const exportList = [
     '  FIREFLY_SPRITE_MANIFEST,',
     '  DANHENG_SPRITE_MANIFEST,',
     ...(aglaeaManifest ? ['  AGLAEA_SPRITE_MANIFEST,'] : []),
     ...(feiyingManifest ? ['  FEIYING_SPRITE_MANIFEST,'] : []),
+    ...(march7Manifest ? ['  MARCH7_SPRITE_MANIFEST,'] : []),
   ].join('\n');
 
   return `import { TICKS_PER_ANIM_FRAME } from '@engine/core/constants';
@@ -211,7 +222,7 @@ function cell(
 
 ${fireflyBlock}
 
-${danhengBlock}${aglaeaBlock}${feiyingBlock}
+${danhengBlock}${aglaeaBlock}${feiyingBlock}${march7Block}
 
 export const ALL_SPRITE_MANIFESTS: readonly CharacterSpriteManifest[] = [
 ${exportList}

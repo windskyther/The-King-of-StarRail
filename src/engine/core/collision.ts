@@ -1,5 +1,5 @@
 import { type AABB, aabbIntersects, fpClamp, fpMax, fpMin, toFixed } from '../math/fixed';
-import type { BoxDef, FighterDef, HitboxWindow } from '../types/fighter';
+import type { BoxDef, FighterDef, HitboxWindow, MoveDef, MoveId } from '../types/fighter';
 import type { StageDef } from '../types/stage';
 import type { FighterState, ProjectileState, PuppetState } from '../types/state';
 import { STAGE_MAX_X, STAGE_MIN_X } from './constants';
@@ -52,6 +52,27 @@ export interface ActiveHitboxEntry {
   hitGroup: number;
 }
 
+export function getFighterMoveDef(
+  fighter: FighterState,
+  def: FighterDef,
+  moveId: MoveId,
+): MoveDef | undefined {
+  // Dual-form Skill toggles evernightForm at frame 11; keep hitboxes/projectiles locked
+  // to the form's MoveDef that initiated the switch for frames 12..totalFrames.
+  const useAlt =
+    def.hasDualForm &&
+    moveId === 'skill' &&
+    fighter.action === 'attack' &&
+    fighter.currentMove === 'skill' &&
+    fighter.actionFrame >= 12
+      ? !fighter.evernightForm
+      : fighter.evernightForm;
+  if (useAlt && def.altMoves?.[moveId]) {
+    return def.altMoves[moveId];
+  }
+  return def.moves[moveId];
+}
+
 export function getActiveHitboxWindows(
   fighter: FighterState,
   def: FighterDef,
@@ -59,7 +80,7 @@ export function getActiveHitboxWindows(
   if (fighter.action !== 'attack' || !fighter.currentMove) {
     return [];
   }
-  const move = def.moves[fighter.currentMove];
+  const move = getFighterMoveDef(fighter, def, fighter.currentMove);
   if (!move) return [];
 
   const frame = fighter.actionFrame;

@@ -379,6 +379,36 @@ export class HudRenderer {
       drawCrispText(ctx, `✦ ${def.enhancedFormName ?? '强化形态'}`, isLeft ? barX : barX + barW, ey + 14, '#fdba74');
     }
 
+    // --- 5b. Dual-Form 「忆质」 Meter (March 7th ↔ Evernight) ---
+    if (def.hasDualForm) {
+      const my = ty + 8;
+      const mw = (barW * Math.max(0, Math.min(100, f.memoria))) / 100;
+      ctx.fillStyle = f.evernightForm ? '#260814' : '#082032';
+      ctx.fillRect(barX, my, barW, 4);
+      ctx.fillStyle = f.evernightForm ? '#fb7185' : '#67e8f9';
+      ctx.fillRect(isLeft ? barX : barX + barW - mw, my, mw, 4);
+      ctx.font = `700 8.5px ${UI_FONT}`;
+      ctx.textAlign = isLeft ? 'left' : 'right';
+      const formLabel = f.evernightForm
+        ? `◈ 长夜月 · 忆质 ${f.memoria}`
+        : `❄ 三月七 · 忆质 ${f.memoria}`;
+      drawCrispText(
+        ctx,
+        formLabel,
+        isLeft ? barX : barX + barW,
+        my + 13,
+        f.evernightForm ? '#fda4af' : '#bae6fd',
+      );
+    }
+
+    // --- 5c. Active 「冰封留影」 Debuff Badge ---
+    if (f.iceMarkTimer > 0 && f.action !== 'weakness_broken') {
+      const iy = def.hasDualForm ? ty + 24 : enhanced ? ty + 24 : ty + 14;
+      ctx.font = `700 8.5px ${UI_FONT}`;
+      ctx.textAlign = isLeft ? 'left' : 'right';
+      drawCrispText(ctx, '❄ 冰封留影', isLeft ? barX : barX + barW, iy, '#67e8f9');
+    }
+
     ctx.restore();
   }
 

@@ -87,6 +87,20 @@ export function computeCpuInput(state: GameState, player: PlayerIndex): FrameInp
   }
 
   // 7. Close range offense (< 88px).
+  if (me.fighterId === 'march7' && state.frame % 14 === 0) {
+    if (
+      !me.evernightForm &&
+      me.sp >= 2 &&
+      (opp.iceMarkTimer > 0 || me.memoria >= 50) &&
+      me.formSwitchCooldown === 0
+    ) {
+      return InputBits.SKILL;
+    }
+    if (me.evernightForm && me.sp >= 1 && opp.iceMarkTimer > 0) {
+      return InputBits.HEAVY; // Summon Memory Jellyfish to detonate 「冰封留影」!
+    }
+  }
+
   if (dist < toFixed(88)) {
     if (me.energy >= 100 && roll < 22 && state.frame % 10 === 0) {
       return InputBits.ULTIMATE;

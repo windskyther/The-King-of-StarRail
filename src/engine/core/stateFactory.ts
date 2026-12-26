@@ -117,6 +117,13 @@ export function createFighterState(
     sakuraMarkAutoDetonate: false,
     sakuraMarkDouble: false,
     sakuraDetonateAnimFrames: 0,
+    evernightForm: false,
+    memoria: 0,
+    formSwitchCooldown: 0,
+    iceMarkTimer: 0,
+    iceMarkOwner: -1,
+    shutterVfxFrames: 0,
+    shutterVfxKind: null,
   };
 }
 
@@ -261,6 +268,13 @@ function cloneFighter(f: FighterState): FighterState {
     sakuraMarkAutoDetonate: f.sakuraMarkAutoDetonate,
     sakuraMarkDouble: f.sakuraMarkDouble,
     sakuraDetonateAnimFrames: f.sakuraDetonateAnimFrames,
+    evernightForm: f.evernightForm,
+    memoria: f.memoria,
+    formSwitchCooldown: f.formSwitchCooldown,
+    iceMarkTimer: f.iceMarkTimer,
+    iceMarkOwner: f.iceMarkOwner,
+    shutterVfxFrames: f.shutterVfxFrames,
+    shutterVfxKind: f.shutterVfxKind,
   };
 }
 
@@ -290,6 +304,11 @@ function cloneProjectile(p: ProjectileState): ProjectileState {
     element: p.element,
     visualKind: p.visualKind,
     color: p.color,
+    ...(p.homing !== undefined ? { homing: p.homing } : {}),
+    ...(p.plantsIceMark !== undefined ? { plantsIceMark: p.plantsIceMark } : {}),
+    ...(p.detonatesIceMark !== undefined ? { detonatesIceMark: p.detonatesIceMark } : {}),
+    ...(p.memoriaGainOnHit !== undefined ? { memoriaGainOnHit: p.memoriaGainOnHit } : {}),
+    ...(p.detonatingFrames !== undefined ? { detonatingFrames: p.detonatingFrames } : {}),
   };
 }
 
@@ -408,6 +427,13 @@ export function hashGameState(state: GameState): number {
     h = fnvMixInt(h, f.sakuraMarkAutoDetonate ? 1 : 0);
     h = fnvMixInt(h, f.sakuraMarkDouble ? 1 : 0);
     h = fnvMixInt(h, f.sakuraDetonateAnimFrames);
+    h = fnvMixInt(h, f.evernightForm ? 1 : 0);
+    h = fnvMixInt(h, f.memoria);
+    h = fnvMixInt(h, f.formSwitchCooldown);
+    h = fnvMixInt(h, f.iceMarkTimer);
+    h = fnvMixInt(h, f.iceMarkOwner);
+    h = fnvMixInt(h, f.shutterVfxFrames);
+    h = fnvMixStr(h, f.shutterVfxKind ?? '');
     if (f.puppet) {
       h = fnvMixInt(h, f.puppet.active ? 1 : 0);
       h = fnvMixInt(h, f.puppet.hp);
@@ -439,6 +465,7 @@ export function hashGameState(state: GameState): number {
     h = fnvMixInt(h, p.lifetime);
     h = fnvMixInt(h, p.hitsRemaining);
     h = fnvMixInt(h, p.hitCooldown);
+    h = fnvMixInt(h, p.detonatingFrames ?? 0);
   }
 
   return h >>> 0;
