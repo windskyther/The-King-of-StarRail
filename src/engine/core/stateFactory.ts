@@ -308,6 +308,8 @@ function cloneProjectile(p: ProjectileState): ProjectileState {
     ...(p.plantsIceMark !== undefined ? { plantsIceMark: p.plantsIceMark } : {}),
     ...(p.detonatesIceMark !== undefined ? { detonatesIceMark: p.detonatesIceMark } : {}),
     ...(p.memoriaGainOnHit !== undefined ? { memoriaGainOnHit: p.memoriaGainOnHit } : {}),
+    ...(p.spGainOnHit !== undefined ? { spGainOnHit: p.spGainOnHit } : {}),
+    ...(p.volleyId !== undefined ? { volleyId: p.volleyId } : {}),
     ...(p.detonatingFrames !== undefined ? { detonatingFrames: p.detonatingFrames } : {}),
   };
 }
@@ -465,6 +467,8 @@ export function hashGameState(state: GameState): number {
     h = fnvMixInt(h, p.lifetime);
     h = fnvMixInt(h, p.hitsRemaining);
     h = fnvMixInt(h, p.hitCooldown);
+    h = fnvMixInt(h, p.spGainOnHit ?? 0);
+    h = fnvMixInt(h, p.volleyId ?? 0);
     h = fnvMixInt(h, p.detonatingFrames ?? 0);
   }
 

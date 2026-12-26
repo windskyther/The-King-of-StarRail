@@ -1,4 +1,5 @@
 import {
+  MAX_MEMORIA,
   ROUND_INTRO_FRAMES,
   ROUND_OVER_FRAMES,
   ROUNDS_TO_WIN,
@@ -382,7 +383,7 @@ export class HudRenderer {
     // --- 5b. Dual-Form 「忆质」 Meter (March 7th ↔ Evernight) ---
     if (def.hasDualForm) {
       const my = ty + 8;
-      const mw = (barW * Math.max(0, Math.min(100, f.memoria))) / 100;
+      const mw = (barW * Math.max(0, Math.min(MAX_MEMORIA, f.memoria))) / MAX_MEMORIA;
       ctx.fillStyle = f.evernightForm ? '#260814' : '#082032';
       ctx.fillRect(barX, my, barW, 4);
       ctx.fillStyle = f.evernightForm ? '#fb7185' : '#67e8f9';
@@ -390,8 +391,8 @@ export class HudRenderer {
       ctx.font = `700 8.5px ${UI_FONT}`;
       ctx.textAlign = isLeft ? 'left' : 'right';
       const formLabel = f.evernightForm
-        ? `◈ 长夜月 · 忆质 ${f.memoria}`
-        : `❄ 三月七 · 忆质 ${f.memoria}`;
+        ? `◈ 长夜月 · 忆质 ${f.memoria}/${MAX_MEMORIA}`
+        : `❄ 三月七 · 忆质 ${f.memoria}/${MAX_MEMORIA}`;
       drawCrispText(
         ctx,
         formLabel,

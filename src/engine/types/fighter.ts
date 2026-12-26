@@ -115,6 +115,8 @@ export interface ProjectileSpawnDef {
   detonatesIceMark?: boolean;
   /** Adds 「忆质」 meter to owner on unblocked hit (March 7th arrows). */
   memoriaGainOnHit?: number;
+  /** Restores SP to owner on unblocked hit (deduped across projectiles sharing a volleyId). */
+  spGainOnHit?: number;
 }
 
 export interface MoveImpulse {

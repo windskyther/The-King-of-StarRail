@@ -14,7 +14,7 @@ import type { FighterDef } from '@engine/types/fighter';
  *   - 3-hit parasol combo: thrust (5f) -> 360° spin sweep (5f) -> crimson bloom finisher (6f, spends 30 「忆质」 for +35% DMG)
  *   - Air diagonal parasol drill (5f), Heavy 「永夜侵蚀·水母绽放」 (7f, SP 1, summons Memory Jellyfish; spends 40 「忆质」 for +45% DMG & full-map homing)
  *   - Skill 「昼夜反转·破晓」 (6f, SP 0): switches back to March 7th + backhop parting ice arrow
- * - Ultimate 「记忆终章·长夜降临」 (10f): Camera shutter flash -> glass shatter -> Evernight levitation crystal storm + homing jellyfish + refills 「忆质」= 100
+ * - Ultimate 「记忆终章·长夜降临」 (10f): Camera shutter flash -> glass shatter -> Evernight levitation crystal storm + homing jellyfish + refills 「忆质」= 150
  */
 export const MARCH7_DEF: FighterDef = {
   id: 'march7',
@@ -241,6 +241,7 @@ export const MARCH7_DEF: FighterDef = {
         color: '#67e8f9',
         hitsMax: 1,
         memoriaGainOnHit: 8,
+        spGainOnHit: 1,
       },
       extraProjectiles: [
         {
@@ -265,6 +266,7 @@ export const MARCH7_DEF: FighterDef = {
           color: '#f9a8d4',
           hitsMax: 1,
           memoriaGainOnHit: 8,
+          spGainOnHit: 1,
         },
         {
           spawnFrame: 12,
@@ -288,6 +290,7 @@ export const MARCH7_DEF: FighterDef = {
           color: '#60a5fa',
           hitsMax: 1,
           memoriaGainOnHit: 8,
+          spGainOnHit: 1,
         },
       ],
       sfx: 'heavy',
@@ -385,7 +388,7 @@ export const MARCH7_DEF: FighterDef = {
         knockbackY: toFixed(1.6),
         visualKind: 'ice_arrow',
         color: '#f472b6',
-        hitsMax: 2,
+        hitsMax: 1,
         plantsIceMark: true,
         memoriaGainOnHit: 28,
       },

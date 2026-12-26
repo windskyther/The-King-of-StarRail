@@ -76,6 +76,7 @@ export const DASH_DOUBLE_TAP_WINDOW = 12;
 export const STARTING_SP = 3;
 export const MAX_SP = 5;
 export const MAX_ENERGY = 100;
+export const MAX_MEMORIA = 150;
 
 export const WEAKNESS_BREAK_STUN_FRAMES = animFrames(12); // 12f @ 12 FPS (60 sim ticks = 1.0s)
 export const WEAKNESS_BREAK_HITSTOP = animFrames(3); // 3f @ 12 FPS (15 sim ticks)

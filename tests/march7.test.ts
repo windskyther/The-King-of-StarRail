@@ -99,7 +99,8 @@ describe('March 7th / Evernight Dual-Form Fighter', () => {
 
     expect(state.fighters[1].iceMarkTimer).toBeGreaterThan(0);
     expect(state.fighters[1].iceMarkOwner).toBe(0);
-    expect(state.fighters[0].memoria).toBeGreaterThanOrEqual(28);
+    expect(state.fighters[1].comboCount).toBe(1); // Heavy arrow hits once (not 2 hits)
+    expect(state.fighters[0].memoria).toBe(28);
 
     // Wait out hitstun, then verify target walk speed is reduced (~75%)
     while (state.fighters[1].action !== 'idle') {
@@ -243,20 +244,38 @@ describe('March 7th / Evernight Dual-Form Fighter', () => {
     expect(hpBefore - state.fighters[1].hp).toBeGreaterThan(180); // Empowered jellyfish + 95 burst
   });
 
-  it('Ultimate switches into Evernight, refills 「忆质」 to 100, and auto-reverts on KO', () => {
+  it('Ultimate switches into Evernight, refills toughness & 「忆质」 to 150, clamps gain, and auto-reverts on KO', () => {
     const state = createInitialGameState(MARCH7_DEF, DANHENG_DEF, { skipIntro: true });
     state.fighters[0].x = toFixed(420);
     state.fighters[1].x = toFixed(490);
     state.fighters[0].energy = 100;
     state.fighters[0].memoria = 0;
+    state.fighters[0].toughness = 20;
+    state.fighters[0].toughnessRegenCooldown = 120;
 
     stepSimulation(state, [InputBits.ULTIMATE, InputBits.NONE], FIGHTER_ROSTER);
+    expect(state.fighters[0].toughness).toBe(state.fighters[0].maxToughness);
+    expect(state.fighters[0].toughnessRegenCooldown).toBe(0);
     for (let i = 0; i < 75; i++) {
       stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
     }
 
     expect(state.fighters[0].evernightForm).toBe(true);
-    expect(state.fighters[0].memoria).toBe(100);
+    expect(state.fighters[0].memoria).toBe(150);
+
+    // Extra arrow hit clamps cleanly at MAX_MEMORIA (150)
+    state.fighters[0].evernightForm = false;
+    state.fighters[0].action = 'idle';
+    state.fighters[0].currentMove = null;
+    state.fighters[1].action = 'idle';
+    state.fighters[1].stunFrames = 0;
+    state.fighters[1].x = toFixed(500);
+    stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+    for (let i = 0; i < 20; i++) {
+      stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    }
+    expect(state.fighters[0].memoria).toBe(150);
+    state.fighters[0].evernightForm = true;
     expect(state.fighters[1].hp).toBeLessThan(state.fighters[1].maxHp - 150);
 
     // KO reverts Evernight back to March 7th
@@ -271,6 +290,40 @@ describe('March 7th / Evernight Dual-Form Fighter', () => {
     }
     expect(state.fighters[0].action).toBe('ko');
     expect(state.fighters[0].evernightForm).toBe(false);
+  });
+
+  it('March 7th light_3 restores strictly +1 SP on unblocked hit and 0 SP on block/whiff', () => {
+    const runLight3 = (oppX: number, oppGuard: boolean) => {
+      const state = createInitialGameState(MARCH7_DEF, DANHENG_DEF, { skipIntro: true });
+      state.fighters[0].x = toFixed(340);
+      state.fighters[0].sp = 1;
+      state.fighters[1].x = toFixed(1200);
+      // Put P1 straight into light_3 chain via light_1 -> light_2 -> light_3 out of arrow range first
+      stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+      for (let i = 0; i < 14; i++) stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      stepSimulation(state, [InputBits.LIGHT, InputBits.NONE], FIGHTER_ROSTER);
+      for (let i = 0; i < 14; i++) stepSimulation(state, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+      // Clear any earlier arrows and reset SP right before light_3
+      state.projectiles = [];
+      state.fighters[0].sp = 1;
+      state.fighters[1].x = toFixed(oppX);
+      state.fighters[1].action = 'idle';
+      state.fighters[1].stunFrames = 0;
+      const p2In = oppGuard ? InputBits.DOWN : InputBits.NONE;
+      stepSimulation(state, [InputBits.LIGHT, p2In], FIGHTER_ROSTER);
+      for (let i = 0; i < 16 && state.fighters[0].currentMove !== 'light_3'; i++) {
+        stepSimulation(state, [InputBits.NONE, p2In], FIGHTER_ROSTER);
+      }
+      expect(state.fighters[0].currentMove).toBe('light_3');
+      for (let i = 0; i < 38; i++) {
+        stepSimulation(state, [InputBits.NONE, p2In], FIGHTER_ROSTER);
+      }
+      return state.fighters[0].sp;
+    };
+
+    expect(runLight3(420, false)).toBe(2); // Unblocked hit grants strictly +1 SP across 3-arrow volley
+    expect(runLight3(420, true)).toBe(1); // Blocked grants 0 SP
+    expect(runLight3(1200, false)).toBe(1); // Whiff grants 0 SP
   });
 
   it('maintains bit-identical rollback state hash across dual-form switch and jellyfish homing', () => {

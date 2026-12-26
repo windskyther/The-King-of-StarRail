@@ -108,7 +108,7 @@ export interface FighterState {
   sakuraDetonateAnimFrames: number;
   /** Dual-form state (March 7th false ↔ Evernight true). */
   evernightForm: boolean;
-  /** 「忆质」 resource meter (0..100) accumulated by March 7th and spent by Evernight. */
+  /** 「忆质」 resource meter (0..150) accumulated by March 7th and spent by Evernight. */
   memoria: number;
   /** Short cooldown preventing instant accidental double form-switch. */
   formSwitchCooldown: number;
@@ -149,6 +149,9 @@ export interface ProjectileState {
   plantsIceMark?: boolean;
   detonatesIceMark?: boolean;
   memoriaGainOnHit?: number;
+  spGainOnHit?: number;
+  /** Shared ID across multi-arrow volleys so per-volley effects trigger at most once. */
+  volleyId?: number;
   /** Remaining visual detonation playback ticks after a Jellyfish impacts/bursts. */
   detonatingFrames?: number;
 }

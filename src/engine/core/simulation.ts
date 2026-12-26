@@ -39,6 +39,7 @@ import {
   MAX_AIR_DASHES,
   MAX_AIR_JUMPS,
   MAX_ENERGY,
+  MAX_MEMORIA,
   MAX_SP,
   PERFECT_GUARD_ENERGY_GAIN,
   PERFECT_GUARD_HITSTOP,
@@ -97,6 +98,8 @@ interface PendingHit {
   plantsIceMark?: boolean;
   detonatesIceMark?: boolean;
   memoriaGainOnHit?: number;
+  spGainOnHit?: number;
+  sourceVolleyId?: number;
 }
 
 const PLATFORM_FOOT_MARGIN = toFixed(10);
@@ -487,6 +490,12 @@ function startMove(
 
   if (move.enhancedInstallFrames && move.enhancedInstallFrames > 0) {
     fighter.enhancedFrames = move.enhancedInstallFrames;
+  }
+
+  // March 7th / Evernight Ultimate immediately refills her toughness bar to full.
+  if (def.hasDualForm && moveId === 'ultimate') {
+    fighter.toughness = fighter.maxToughness;
+    fighter.toughnessRegenCooldown = 0;
   }
 
   // Auto-summon Garmentmaker near Aglaea if absent when casting Ultimate (no teleport to enemy).
@@ -953,7 +962,7 @@ function stepFighterBehavior(
       // March 7th / Evernight Ultimate ("记忆终章·长夜降临") enters Evernight + refills 「忆质」!
       if (def.hasDualForm && move.id === 'ultimate' && fighter.actionFrame === 11) {
         fighter.evernightForm = true;
-        fighter.memoria = 100;
+        fighter.memoria = MAX_MEMORIA;
         fighter.shutterVfxFrames = animFrames(4);
         fighter.shutterVfxKind = 'switch';
         events.push({
@@ -969,6 +978,7 @@ function stepFighterBehavior(
         ...(move.projectile ? [move.projectile] : []),
         ...(move.extraProjectiles ?? []),
       ];
+      const volleyId = state.nextProjectileId;
       for (const pDef of projSpawns) {
         if (fighter.actionFrame !== pDef.spawnFrame) continue;
         let enhancedBoost =
@@ -1018,6 +1028,7 @@ function stepFighterBehavior(
           ...(pDef.plantsIceMark ? { plantsIceMark: true } : {}),
           ...(pDef.detonatesIceMark ? { detonatesIceMark: true } : {}),
           ...(pDef.memoriaGainOnHit !== undefined ? { memoriaGainOnHit: pDef.memoriaGainOnHit } : {}),
+          ...(pDef.spGainOnHit !== undefined ? { spGainOnHit: pDef.spGainOnHit, volleyId } : {}),
         };
         state.projectiles.push(proj);
       }
@@ -1893,6 +1904,7 @@ function applyPendingHits(
   events: SimEvent[],
 ): void {
   let maxHitstop = 0;
+  const awardedSpVolleys = new Set<number>();
 
   for (const hit of pendingHits) {
     const attacker = state.fighters[hit.attackerIdx];
@@ -2051,8 +2063,25 @@ function applyPendingHits(
 
       // March 7th / Evernight 「忆质」 gain, 「冰封留影」 mark & Jellyfish detonation!
       const aDef = defs[hit.attackerIdx];
+      if (hit.spGainOnHit && hit.spGainOnHit > 0) {
+        const vk = hit.sourceVolleyId ?? -1;
+        if (vk === -1 || !awardedSpVolleys.has(vk)) {
+          if (vk !== -1) {
+            awardedSpVolleys.add(vk);
+            for (const other of state.projectiles) {
+              if (other.owner === attacker.playerIndex && other.volleyId === vk) {
+                other.spGainOnHit = 0;
+              }
+            }
+          }
+          if (attacker.sp < MAX_SP) {
+            attacker.sp = Math.min(MAX_SP, attacker.sp + hit.spGainOnHit);
+            events.push({ type: 'sp_gain', player: attacker.playerIndex, sp: attacker.sp });
+          }
+        }
+      }
       if (hit.memoriaGainOnHit && aDef.hasDualForm) {
-        attacker.memoria = Math.min(100, attacker.memoria + hit.memoriaGainOnHit);
+        attacker.memoria = Math.min(MAX_MEMORIA, attacker.memoria + hit.memoriaGainOnHit);
       }
       if (hit.plantsIceMark && defender.hp > 0) {
         defender.iceMarkTimer = 300;
@@ -2465,6 +2494,8 @@ function resolveCombatHits(
         plantsIceMark: proj.plantsIceMark,
         detonatesIceMark: proj.detonatesIceMark,
         memoriaGainOnHit: proj.memoriaGainOnHit,
+        spGainOnHit: proj.spGainOnHit,
+        sourceVolleyId: proj.volleyId,
       });
     }
   }
