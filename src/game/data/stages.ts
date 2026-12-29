@@ -211,11 +211,133 @@ export const HERTA_STAGE: StageDef = {
   bouncePads: [],
 };
 
-export const STAGE_LIST: readonly StageDef[] = [PENACONY_STAGE, HERTA_STAGE];
+export const XIANZHOU_STAGE: StageDef = {
+  id: 'xianzhou',
+  name: '仙舟「罗浮」· 流云渡',
+  englishName: 'XIANZHOU LUOFU · STARSKIFF HAVEN',
+  subtitle: '无缝手绘丝绸朋克渡口 · 古银杏石桥 / 茶楼回廊 / 悬挑玉台 / 动态星槎航道',
+  renderMode: 'illustrated',
+  backgroundUrl: './assets/stages/xianzhou_bvn.png',
+  width: toFixed(2160),
+  height: 720,
+  floorImageY: 640,
+  spawnP1X: toFixed(920),
+  spawnP2X: toFixed(1240),
+  platformStyle: 'xianzhou_jade',
+  accentColor: '#5eead4',
+  secondaryColor: '#fbbf24',
+  zones: [
+    {
+      id: 'xianzhou_west',
+      name: '西区 · 古韵坊市与茶楼回廊',
+      englishName: 'TEAHOUSE CORRIDOR & PAILOU',
+      minX: toFixed(0),
+      maxX: toFixed(720),
+    },
+    {
+      id: 'xianzhou_center',
+      name: '中区 · 汉白玉石桥与古银杏',
+      englishName: 'MARBLE ARCH BRIDGE & GINKGO',
+      minX: toFixed(720),
+      maxX: toFixed(1440),
+    },
+    {
+      id: 'xianzhou_east',
+      name: '东区 · 流云渡云海码头与灯塔',
+      englishName: 'CLOUD-SEA PIER & BEACON TOWER',
+      minX: toFixed(1440),
+      maxX: toFixed(2160),
+    },
+  ],
+  groundProfile: [
+    { x: toFixed(0), y: toFixed(0) },
+    { x: toFixed(2160), y: toFixed(0) },
+  ],
+  platforms: [
+    // Far-right curved cloud-sea observation terrace around the guidance lighthouse
+    {
+      id: 'xianzhou_right_gallery',
+      x: toFixed(1978),
+      y: toFixed(110),
+      width: toFixed(182),
+      oneWay: true,
+      kind: 'invisible_ledge',
+      label: '观云石台',
+    },
+    // Right cantilevered bronze-jade loading platform over the cloud sea
+    {
+      id: 'xianzhou_jade_dock',
+      x: toFixed(1560),
+      y: toFixed(152),
+      width: toFixed(352),
+      oneWay: true,
+      kind: 'invisible_ledge',
+      label: '玉石装卸浮台',
+    },
+    // Center white marble arch bridge crest spanning the cloud canal
+    {
+      id: 'xianzhou_arch_bridge',
+      x: toFixed(918),
+      y: toFixed(182),
+      width: toFixed(128),
+      oneWay: true,
+      kind: 'invisible_ledge',
+      label: '汉白玉拱桥',
+    },
+    // West red-lacquer two-story teahouse wooden veranda
+    {
+      id: 'xianzhou_teahouse_balcony',
+      x: toFixed(348),
+      y: toFixed(190),
+      width: toFixed(308),
+      oneWay: true,
+      kind: 'invisible_ledge',
+      label: '茶楼朱栏回廊',
+    },
+    // West upper teahouse roof terrace (step-up toward aerial Starskiff lane)
+    {
+      id: 'xianzhou_teahouse_roof',
+      x: toFixed(398),
+      y: toFixed(360),
+      width: toFixed(138),
+      oneWay: true,
+      kind: 'invisible_ledge',
+      label: '茶楼二层飞檐',
+    },
+    // Dynamic standable Starskiff shuttling horizontally between both aerial beacon rings!
+    {
+      id: 'xianzhou_starskiff',
+      x: toFixed(780),
+      y: toFixed(370),
+      width: toFixed(172),
+      oneWay: true,
+      kind: 'invisible_ledge',
+      label: '巡航星槎甲板',
+      motion: {
+        minX: toFixed(780),
+        maxX: toFixed(1840),
+        speedX: toFixed(2.0),
+        pauseFrames: 42,
+      },
+      spriteVisual: {
+        spriteUrl: './assets/stages/xianzhou_starskiff.png',
+        drawWidth: 240,
+        drawHeight: 59,
+        offsetX: -34,
+        deckOffsetY: 22,
+        flipWithDirection: true,
+      },
+    },
+  ],
+  bouncePads: [],
+};
+
+export const STAGE_LIST: readonly StageDef[] = [PENACONY_STAGE, HERTA_STAGE, XIANZHOU_STAGE];
 
 export const STAGE_MAP: Record<string, StageDef> = {
   [PENACONY_STAGE.id]: PENACONY_STAGE,
   [HERTA_STAGE.id]: HERTA_STAGE,
+  [XIANZHOU_STAGE.id]: XIANZHOU_STAGE,
 };
 
 export function getStageDef(id: string): StageDef {

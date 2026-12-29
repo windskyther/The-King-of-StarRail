@@ -8,7 +8,7 @@ import {
 import { type AABB, fromFixed } from '@engine/math/fixed';
 import type { FighterDef } from '@engine/types/fighter';
 import type { RollbackStats } from '@engine/types/netcode';
-import type { StageDef } from '@engine/types/stage';
+import { getPlatformPositionAtFrame, type StageDef } from '@engine/types/stage';
 import type { GameState } from '@engine/types/state';
 
 function drawWorldBox(
@@ -52,7 +52,7 @@ export function renderDebugBoxes(
   ctx.lineWidth = 2;
   ctx.setLineDash([5, 3]);
   for (const plat of stage.platforms) {
-    const px = Math.round(fromFixed(plat.x) - camX);
+    const px = Math.round(fromFixed(getPlatformPositionAtFrame(plat, state.frame).x) - camX);
     const py = Math.round(floorY - fromFixed(plat.y) - camY);
     const pw = Math.round(fromFixed(plat.width));
     ctx.beginPath();

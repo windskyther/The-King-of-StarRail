@@ -10,7 +10,13 @@ import {
 import { nextUint32 } from '../math/prng';
 import type { ElementType, FighterDef, MoveDef, MoveId } from '../types/fighter';
 import { type FrameInput, hasInput, InputBits, sanitizeInput } from '../types/input';
-import { getStageGroundY, type PlatformDef, type StageDef } from '../types/stage';
+import {
+  getPlatformDeltaX,
+  getPlatformPositionAtFrame,
+  getStageGroundY,
+  type PlatformDef,
+  type StageDef,
+} from '../types/stage';
 import type { FighterState, GameState, PlayerIndex, ProjectileState, SimEvent } from '../types/state';
 import {
   getActiveHitboxWindows,
@@ -1556,6 +1562,7 @@ function stepFighterPhysics(
   fighter: FighterState,
   def: FighterDef,
   stage: StageDef | undefined,
+  frame: number,
   events: SimEvent[],
 ): void {
   const platforms = stage?.platforms ?? EMPTY_PLATFORMS;
@@ -1594,13 +1601,21 @@ function stepFighterPhysics(
     }
   }
 
-  // Check if fighter walked/was pushed off an elevated architectural platform edge!
+  // Check if fighter walked/was pushed off an elevated architectural platform edge
+  // (and carry fighters riding deterministic moving platforms such as the Xianzhou Starskiff!).
   if (fighter.grounded && fighter.standingPlatformId !== null) {
     const plat = platforms.find((p) => p.id === fighter.standingPlatformId);
+    if (plat && plat.motion) {
+      const dx = getPlatformDeltaX(plat, Math.max(0, frame - 1), frame);
+      if (dx !== 0) {
+        fighter.x = fpClamp(fighter.x + dx, getStageMinX(stage), getStageMaxX(stage));
+      }
+    }
+    const platX = plat ? getPlatformPositionAtFrame(plat, frame).x : 0;
     const stillOverPlatform =
       plat !== undefined &&
-      fighter.x >= plat.x - PLATFORM_FOOT_MARGIN &&
-      fighter.x <= plat.x + plat.width + PLATFORM_FOOT_MARGIN;
+      fighter.x >= platX - PLATFORM_FOOT_MARGIN &&
+      fighter.x <= platX + plat.width + PLATFORM_FOOT_MARGIN;
 
     if (!stillOverPlatform) {
       fighter.grounded = false;
@@ -1651,11 +1666,12 @@ function stepFighterPhysics(
     if (fighter.vy <= 0 && fighter.dropThroughFrames === 0 && platforms.length > 0) {
       let landedPlat: PlatformDef | null = null;
       for (const plat of platforms) {
+        const platX = getPlatformPositionAtFrame(plat, frame).x;
         if (
           prevY >= plat.y &&
           fighter.y <= plat.y &&
-          fighter.x >= plat.x - PLATFORM_FOOT_MARGIN &&
-          fighter.x <= plat.x + plat.width + PLATFORM_FOOT_MARGIN
+          fighter.x >= platX - PLATFORM_FOOT_MARGIN &&
+          fighter.x <= platX + plat.width + PLATFORM_FOOT_MARGIN
         ) {
           if (!landedPlat || plat.y > landedPlat.y) {
             landedPlat = plat;
@@ -2888,8 +2904,8 @@ export function stepSimulation(
         f0.actionFrame += 1;
         f1.actionFrame += 1;
       }
-      stepFighterPhysics(f0, def0, stage, events);
-      stepFighterPhysics(f1, def1, stage, events);
+      stepFighterPhysics(f0, def0, stage, state.frame, events);
+      stepFighterPhysics(f1, def1, stage, state.frame, events);
       // Avoid even a 1-frame idle flicker after landing out of an airborne finishing blow.
       if (state.pendingRoundWinner === 0 && f0.grounded && f0.action === 'idle') {
         enterVictoryPose(f0);
@@ -2936,8 +2952,8 @@ export function stepSimulation(
   stepFighterBehavior(state, f0, f1, def0, defs, stage, events);
   stepFighterBehavior(state, f1, f0, def1, defs, stage, events);
 
-  stepFighterPhysics(f0, def0, stage, events);
-  stepFighterPhysics(f1, def1, stage, events);
+  stepFighterPhysics(f0, def0, stage, state.frame, events);
+  stepFighterPhysics(f1, def1, stage, state.frame, events);
   if (!isPassThroughActive(f0, def0) && !isPassThroughActive(f1, def1)) {
     resolvePushboxes(f0, def0, f1, def1, stage);
     if (f0.grounded && f0.standingPlatformId === null) f0.y = getStageGroundY(stage, f0.x);

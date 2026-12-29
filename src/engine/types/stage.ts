@@ -24,11 +24,37 @@ export type PlatformKind =
   | 'herta_holo_bridge'
   | 'herta_observatory';
 
+export interface MovingPlatformMotion {
+  /** Leftmost world X of the walkable deck edge (Fixed). */
+  minX: Fixed;
+  /** Rightmost world X of the walkable deck edge (Fixed). */
+  maxX: Fixed;
+  /** Horizontal cruise speed in Fixed units per 60 Hz simulation tick. */
+  speedX: Fixed;
+  /** Optional dwell pause ticks at each endpoint before reversing direction. */
+  pauseFrames?: number;
+  /** Optional initial phase offset in frames. */
+  initialFrameOffset?: number;
+}
+
+export interface PlatformSpriteVisual {
+  spriteUrl: string;
+  drawWidth: number;
+  drawHeight: number;
+  /** Horizontal sprite draw offset relative to walkable deck left edge `pos.x` (pixels). */
+  offsetX: number;
+  /** Vertical distance from sprite top edge down to the walkable deck surface (pixels). */
+  deckOffsetY: number;
+  /** Mirror sprite horizontally when traveling leftward (`facing === -1`). */
+  flipWithDirection?: boolean;
+}
+
 /**
  * Background-matched architectural walkable platform in world Fixed coordinates.
  * - Fighters jump up through one-way structures when vy > 0
  * - Fighters land on `y` when falling from above (`prevY >= y && nextY <= y`)
  * - Fighters can drop through via DOWN + GUARD or double-tapping DOWN
+ * - Optional `motion` + `spriteVisual` powers deterministic moving platforms (e.g. Xianzhou Starskiff)
  */
 export interface PlatformDef {
   id: string;
@@ -41,6 +67,10 @@ export interface PlatformDef {
   kind: PlatformKind;
   /** Optional readable landmark label. */
   label?: string;
+  /** Optional deterministic shuttle motion along X. */
+  motion?: MovingPlatformMotion;
+  /** Optional isolated sprite drawn anchored to the platform deck. */
+  spriteVisual?: PlatformSpriteVisual;
 }
 
 /**
@@ -96,7 +126,7 @@ export interface StageDef {
   bouncePads: readonly BouncePadDef[];
   /** Named architectural zones across the stage. */
   zones: readonly StageZoneDef[];
-  platformStyle: 'penacony_gold' | 'herta_holo';
+  platformStyle: 'penacony_gold' | 'herta_holo' | 'xianzhou_jade';
   accentColor: string;
   secondaryColor: string;
 }
@@ -124,6 +154,54 @@ export function getStageGroundY(stage: StageDef | undefined, x: Fixed): Fixed {
     }
   }
   return 0;
+}
+
+/**
+ * Pure integer deterministic position & facing lookup for static or shuttling platforms.
+ * Safe for 60 Hz GGPO rollback and cross-platform replay determinism.
+ */
+export function getPlatformPositionAtFrame(
+  plat: PlatformDef,
+  frame: number,
+): { x: Fixed; y: Fixed; facing: 1 | -1 } {
+  const m = plat.motion;
+  if (!m || m.speedX <= 0 || m.maxX <= m.minX) {
+    return { x: plat.x, y: plat.y, facing: 1 };
+  }
+
+  const span = m.maxX - m.minX;
+  const travelFrames = Math.max(1, Math.ceil(span / m.speedX));
+  const pause = Math.max(0, m.pauseFrames ?? 0);
+  const halfCycle = travelFrames + pause;
+  const fullCycle = halfCycle * 2;
+  const rawPhase = frame + (m.initialFrameOffset ?? 0);
+  const phase = ((rawPhase % fullCycle) + fullCycle) % fullCycle;
+
+  if (phase < travelFrames) {
+    const offset = Math.min(span, Math.trunc((phase * span) / travelFrames));
+    return { x: m.minX + offset, y: plat.y, facing: 1 };
+  }
+  if (phase < halfCycle) {
+    return { x: m.maxX, y: plat.y, facing: -1 };
+  }
+  if (phase < halfCycle + travelFrames) {
+    const backTick = phase - halfCycle;
+    const offset = Math.min(span, Math.trunc((backTick * span) / travelFrames));
+    return { x: m.maxX - offset, y: plat.y, facing: -1 };
+  }
+  return { x: m.minX, y: plat.y, facing: 1 };
+}
+
+export function getPlatformDeltaX(
+  plat: PlatformDef,
+  prevFrame: number,
+  currFrame: number,
+): Fixed {
+  if (!plat.motion) return 0;
+  return (
+    getPlatformPositionAtFrame(plat, currFrame).x -
+    getPlatformPositionAtFrame(plat, prevFrame).x
+  );
 }
 
 export function getStageZoneAt(stage: StageDef, x: Fixed): StageZoneDef | undefined {

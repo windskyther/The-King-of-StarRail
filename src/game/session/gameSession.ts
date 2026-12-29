@@ -257,7 +257,7 @@ export class GameSession {
         const p1Input = sampleP1();
         const p2Input =
           this.mode === 'cpu'
-            ? computeCpuInput(this.engine.getState() as GameState, 1)
+            ? computeCpuInput(this.engine.getState() as GameState, 1, getStageDef(this.stageId))
             : sampleP2();
 
         this.recorder.recordFrame(p1Input, p2Input);

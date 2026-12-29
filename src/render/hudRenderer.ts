@@ -40,6 +40,25 @@ const ELEMENT_META: Record<
  * every Chinese/English label, HP counter, combo callout, and Ultimate banner is razor-sharp HD
  * while keeping the pixel-art character portraits crisp!
  */
+export function getRoundOverBannerText(
+  state: Readonly<GameState>,
+  defs: readonly [FighterDef, FighterDef],
+): { title: string; subtitle: string; color: string } {
+  const isTimeOver =
+    state.roundTimerFrames <= 0 && state.fighters[0].hp > 0 && state.fighters[1].hp > 0;
+  const title = isTimeOver ? 'TIME OVER' : 'K.O.!';
+  const color = isTimeOver ? '#fbbf24' : '#fb7185';
+  const subtitle =
+    state.pendingRoundWinner === 0
+      ? `${defs[0].name} 拿下本回合胜利`
+      : state.pendingRoundWinner === 1
+        ? `${defs[1].name} 拿下本回合胜利`
+        : isTimeOver
+          ? '平局 · DRAW'
+          : '双败平局 · DOUBLE K.O.';
+  return { title, subtitle, color };
+}
+
 export class HudRenderer {
   private readonly delayedHp: [number, number] = [1000, 1000];
   /** Per-side combo counter pop animation (hits last seen + frame it changed). */
@@ -800,16 +819,10 @@ export class HudRenderer {
       }
     } else if (state.phase === 'round_over') {
       enter = (ROUND_OVER_FRAMES - state.phaseTimer) / 10;
-      title = state.roundTimerFrames <= 0 ? 'TIME OVER' : 'K.O.!';
-      const p0Ko = state.fighters[0].hp <= 0;
-      const p1Ko = state.fighters[1].hp <= 0;
-      subtitle =
-        p0Ko && p1Ko
-          ? '双败平局 · DOUBLE K.O.'
-          : p1Ko
-            ? `${defs[0].name} 拿下本回合胜利`
-            : `${defs[1].name} 拿下本回合胜利`;
-      color = '#fb7185';
+      const banner = getRoundOverBannerText(state, defs);
+      title = banner.title;
+      subtitle = banner.subtitle;
+      color = banner.color;
     } else if (state.phase === 'match_over') {
       const winnerDef = state.winner === 0 ? defs[0] : defs[1];
       title = `${winnerDef.name} WINS!`;

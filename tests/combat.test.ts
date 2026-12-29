@@ -9,6 +9,7 @@ import { DANHENG_DEF } from '../src/game/data/danheng';
 import { FEIYING_DEF } from '../src/game/data/feiying';
 import { FIREFLY_DEF } from '../src/game/data/firefly';
 import { FIGHTER_ROSTER } from '../src/game/data/roster';
+import { getRoundOverBannerText } from '../src/render/hudRenderer';
 
 describe('Honkai: Star Rail Fighting Mechanics', () => {
   it('chains light_1 -> light_2, deals damage, and generates SP on connect', () => {
@@ -1362,5 +1363,64 @@ describe('Honkai: Star Rail Fighting Mechanics', () => {
     const reducedDamage = measureUnblockedLight(true);
     expect(rawDamage).toBeGreaterThan(0);
     expect(reducedDamage).toBe(Math.max(1, Math.trunc((rawDamage * 90) / 100)));
+  });
+
+  it('displays the correct TIME OVER and DOUBLE K.O. round-over banner subtitle from pendingRoundWinner', () => {
+    const defs = [FIREFLY_DEF, DANHENG_DEF] as const;
+
+    // 1. TIME OVER with P1 higher HP ratio -> P1 wins subtitle
+    const p1Win = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    p1Win.roundTimerFrames = 1;
+    p1Win.fighters[0].hp = 2000;
+    p1Win.fighters[1].hp = 1500;
+    stepSimulation(p1Win, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    expect(p1Win.phase).toBe('round_over');
+    expect(p1Win.pendingRoundWinner).toBe(0);
+    expect(getRoundOverBannerText(p1Win, defs)).toEqual({
+      title: 'TIME OVER',
+      subtitle: `${FIREFLY_DEF.name} 拿下本回合胜利`,
+      color: '#fbbf24',
+    });
+
+    // 2. TIME OVER with P2 higher HP ratio -> P2 wins subtitle
+    const p2Win = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    p2Win.roundTimerFrames = 1;
+    p2Win.fighters[0].hp = 1200;
+    p2Win.fighters[1].hp = 1800;
+    stepSimulation(p2Win, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    expect(p2Win.phase).toBe('round_over');
+    expect(p2Win.pendingRoundWinner).toBe(1);
+    expect(getRoundOverBannerText(p2Win, defs)).toEqual({
+      title: 'TIME OVER',
+      subtitle: `${DANHENG_DEF.name} 拿下本回合胜利`,
+      color: '#fbbf24',
+    });
+
+    // 3. TIME OVER with equal HP ratio -> DRAW subtitle
+    const draw = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    draw.roundTimerFrames = 1;
+    draw.fighters[0].hp = 1250;
+    draw.fighters[1].hp = 1250;
+    stepSimulation(draw, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    expect(draw.phase).toBe('round_over');
+    expect(draw.pendingRoundWinner).toBe(-1);
+    expect(getRoundOverBannerText(draw, defs)).toEqual({
+      title: 'TIME OVER',
+      subtitle: '平局 · DRAW',
+      color: '#fbbf24',
+    });
+
+    // 4. Double K.O. -> K.O.! + DOUBLE K.O. subtitle
+    const doubleKo = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, { skipIntro: true });
+    doubleKo.fighters[0].hp = 0;
+    doubleKo.fighters[1].hp = 0;
+    stepSimulation(doubleKo, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER);
+    expect(doubleKo.phase).toBe('round_over');
+    expect(doubleKo.pendingRoundWinner).toBe(-1);
+    expect(getRoundOverBannerText(doubleKo, defs)).toEqual({
+      title: 'K.O.!',
+      subtitle: '双败平局 · DOUBLE K.O.',
+      color: '#fb7185',
+    });
   });
 });

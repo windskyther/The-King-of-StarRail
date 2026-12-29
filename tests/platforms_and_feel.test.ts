@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { PERFECT_GUARD_HITSTOP, VIEWPORT_HEIGHT } from '../src/engine/core/constants';
 import { stepSimulation } from '../src/engine/core/simulation';
-import { createInitialGameState } from '../src/engine/core/stateFactory';
+import {
+  cloneGameState,
+  createInitialGameState,
+  hashGameState,
+} from '../src/engine/core/stateFactory';
 import { fromFixed, toFixed } from '../src/engine/math/fixed';
 import { InputBits } from '../src/engine/types/input';
-import type { StageDef } from '../src/engine/types/stage';
+import { getPlatformPositionAtFrame, type StageDef } from '../src/engine/types/stage';
 import { AGLAEA_DEF } from '../src/game/data/aglaea';
 import { DANHENG_DEF } from '../src/game/data/danheng';
 import { FIREFLY_DEF } from '../src/game/data/firefly';
 import { FIGHTER_ROSTER } from '../src/game/data/roster';
-import { HERTA_STAGE, PENACONY_STAGE, STAGE_MAP } from '../src/game/data/stages';
+import { HERTA_STAGE, PENACONY_STAGE, STAGE_LIST, STAGE_MAP, XIANZHOU_STAGE } from '../src/game/data/stages';
 import { FightingCamera } from '../src/render/camera';
 
 describe('Jumpable Platforms & Combat Feel Upgrades', () => {
@@ -437,5 +441,72 @@ describe('Jumpable Platforms & Combat Feel Upgrades', () => {
     }
     expect(maxZoomInDelta).toBeLessThanOrEqual(0.006);
     expect(cam.zoom).toBeGreaterThan(0.95);
+  });
+
+  it('registers Xianzhou Luofu stage with deterministic moving Starskiff carrier and rollback safety', () => {
+    expect(STAGE_LIST.some((s) => s.id === 'xianzhou')).toBe(true);
+    expect(STAGE_MAP.xianzhou).toBe(XIANZHOU_STAGE);
+    expect(XIANZHOU_STAGE.renderMode).toBe('illustrated');
+    expect(XIANZHOU_STAGE.backgroundUrl).toBe('./assets/stages/xianzhou_bvn.png');
+    expect(fromFixed(XIANZHOU_STAGE.width)).toBe(2160);
+    expect(XIANZHOU_STAGE.height).toBe(720);
+
+    const skiff = XIANZHOU_STAGE.platforms.find((p) => p.id === 'xianzhou_starskiff')!;
+    expect(skiff).toBeDefined();
+    expect(skiff.motion).toBeDefined();
+    expect(skiff.spriteVisual?.spriteUrl).toBe('./assets/stages/xianzhou_starskiff.png');
+
+    // Verify deterministic shuttle travel, endpoint dwell pause, and reversal
+    const motion = skiff.motion!;
+    const travelFrames = Math.ceil((motion.maxX - motion.minX) / motion.speedX);
+    const pause = motion.pauseFrames ?? 0;
+    const pStart = getPlatformPositionAtFrame(skiff, 0);
+    const pMid = getPlatformPositionAtFrame(skiff, Math.trunc(travelFrames / 2));
+    expect(pStart.x).toBe(motion.minX);
+    expect(pStart.facing).toBe(1);
+    expect(pMid.x).toBeGreaterThan(pStart.x);
+    expect(pMid.x).toBeLessThan(motion.maxX);
+
+    const pEnd = getPlatformPositionAtFrame(skiff, travelFrames + Math.trunc(pause / 2));
+    expect(pEnd.x).toBe(motion.maxX);
+    expect(pEnd.facing).toBe(-1);
+
+    const pBack = getPlatformPositionAtFrame(
+      skiff,
+      travelFrames + pause + Math.trunc(travelFrames / 2),
+    );
+    expect(pBack.x).toBeLessThan(motion.maxX);
+    expect(pBack.facing).toBe(-1);
+
+    // Riding the moving Starskiff carries the fighter horizontally by exact platform dx
+    const state = createInitialGameState(FIREFLY_DEF, DANHENG_DEF, {
+      stageId: 'xianzhou',
+      stage: XIANZHOU_STAGE,
+      skipIntro: true,
+    });
+    const f0 = state.fighters[0];
+    f0.x = pStart.x + toFixed(80);
+    f0.y = skiff.y;
+    f0.grounded = true;
+    f0.standingPlatformId = skiff.id;
+    state.fighters[1].x = toFixed(1100);
+    const startFighterX = f0.x;
+
+    const a = cloneGameState(state);
+    const b = cloneGameState(state);
+    for (let i = 0; i < 60; i++) {
+      stepSimulation(a, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
+      stepSimulation(b, [InputBits.NONE, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
+      expect(hashGameState(a)).toBe(hashGameState(b));
+    }
+    expect(a.fighters[0].standingPlatformId).toBe(skiff.id);
+    expect(a.fighters[0].x - startFighterX).toBe(
+      getPlatformPositionAtFrame(skiff, a.frame).x - pStart.x,
+    );
+
+    // Drop through Starskiff deck via DOWN + DASH
+    stepSimulation(a, [InputBits.DOWN | InputBits.DASH, InputBits.NONE], FIGHTER_ROSTER, STAGE_MAP);
+    expect(a.fighters[0].grounded).toBe(false);
+    expect(a.fighters[0].standingPlatformId).toBeNull();
   });
 });

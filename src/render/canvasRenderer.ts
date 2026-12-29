@@ -2,7 +2,7 @@ import { VIEWPORT_HEIGHT, VIEWPORT_WIDTH } from '@engine/core/constants';
 import { fromFixed } from '@engine/math/fixed';
 import type { FighterDef } from '@engine/types/fighter';
 import type { RollbackStats } from '@engine/types/netcode';
-import { getStageGroundY, type StageDef } from '@engine/types/stage';
+import { getPlatformPositionAtFrame, getStageGroundY, type StageDef } from '@engine/types/stage';
 import type { FighterState, GameState, SimEvent } from '@engine/types/state';
 import { STAGE_LIST } from '@game/data/stages';
 import { FightingCamera } from './camera';
@@ -463,13 +463,14 @@ export class CanvasRenderer {
     }
   }
 
-  private findShadowAltitude(fighter: FighterState, stage: StageDef): number {
+  private findShadowAltitude(fighter: FighterState, stage: StageDef, frame: number): number {
     let bestY = fromFixed(getStageGroundY(stage, fighter.x));
     for (const plat of stage.platforms) {
+      const platX = getPlatformPositionAtFrame(plat, frame).x;
       if (
         fighter.y >= plat.y &&
-        fighter.x >= plat.x - 10000 &&
-        fighter.x <= plat.x + plat.width + 10000
+        fighter.x >= platX - 10000 &&
+        fighter.x <= platX + plat.width + 10000
       ) {
         const py = fromFixed(plat.y);
         if (py > bestY) bestY = py;
@@ -752,7 +753,7 @@ export class CanvasRenderer {
     const sy = stage.floorImageY - worldY - camY;
 
     // Dynamic contact shadow projected onto the platform or floor directly beneath fighter.
-    const shadowAlt = this.findShadowAltitude(fighter, stage);
+    const shadowAlt = this.findShadowAltitude(fighter, stage, globalFrame);
     const heightAboveShadow = Math.max(0, worldY - shadowAlt);
     const shadowY = stage.floorImageY - shadowAlt - camY;
     const shadowScale = Math.max(0.35, 1 - heightAboveShadow / 180);
